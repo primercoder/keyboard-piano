@@ -113,3 +113,19 @@ const extras = Object.values(local).map((data) =>
   arrangement('菊次郎的夏天 · Summer', '久石让', '练习编配', data),
 )
 export const songs: Piece[] = [shortPieces[0], ...extras, ...sonata, ...shortPieces.slice(1)]
+
+// Stable identifiers let a separately released score replace its bundled edition.
+export const builtins = new Map<string, Piece>()
+const ids = [
+  'elise',
+  'canon',
+  'ode-to-joy',
+  'twinkle',
+  'greensleeves',
+  'spring',
+  'going-home',
+  'birthday',
+]
+shortPieces.forEach((piece, i) => builtins.set(ids[i], piece))
+sonata.forEach((piece, i) => builtins.set('moonlight-' + (i + 1), piece))
+extras.forEach((piece) => builtins.set('summer-local', piece))

@@ -502,3 +502,82 @@ h1 {
     margin-left: 0;
   }
 }
+.packBar,
+.exportCard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.packBar {
+  margin: 12px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.packBar > :first-child {
+  margin-right: auto;
+}
+.packBar button,
+.packHelp summary,
+.exportCard svg {
+  color: var(--purple);
+  cursor: pointer;
+}
+.packHelp,
+.path,
+#packMessage,
+#exportStatus {
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+  font-size: 13px;
+  color: var(--muted);
+}
+.packHelp {
+  margin: 0 0 8px;
+}
+#packMessage:not(:empty),
+.path,
+.exportCard {
+  background: color-mix(in srgb, var(--purple) 8%, transparent);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+#packMessage:not(:empty) {
+  margin: 10px 0;
+  color: var(--purple);
+}
+.exportCard {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.exportCard small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.exportCard svg {
+  flex-shrink: 0;
+  cursor: default;
+}
+#renderProgress {
+  margin-top: 16px;
+  width: 100%;
+  accent-color: var(--purple);
+}
+.primary:hover {
+  color: white;
+  filter: brightness(1.08);
+}
+button[hidden] {
+  display: none;
+}
+#list .song > small {
+  flex-shrink: 0;
+}
+#list .work {
+  min-height: 0;
+  padding: 1px 0;
+}
+#list .song {
+  padding: 10px 12px;
+  gap: 12px;
+}

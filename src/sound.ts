@@ -1,11 +1,37 @@
+import type { Piece } from './performance'
 import { noteName } from './mapping'
 const samples = Array.from({ length: 30 }, (_, i) => 21 + 3 * i)
 type Voice = { gain: GainNode; source: AudioScheduledSourceNode; released: boolean }
+const cutoffs = [11500, 2400, 18300]
+function impulseResponse(c: BaseAudioContext) {
+  const impulse = c.createBuffer(2, c.sampleRate * 1.65, c.sampleRate)
+  for (let i = 0; i < 2; i++) {
+    const arr = impulse.getChannelData(i)
+    for (let j = 0; j < arr.length; j++)
+      arr[j] = (Math.random() * 2 - 1) * (1 - j / arr.length) ** 4
+  }
+  return impulse
+}
+function makeGraph(c: BaseAudioContext, impulse: AudioBuffer) {
+  const output = c.createGain(),
+    tone = c.createBiquadFilter()
+  const limiter = c.createDynamicsCompressor()
+  limiter.threshold.value = -9
+  limiter.ratio.value = 6
+  limiter.attack.value = 0.003
+  tone.type = 'lowpass'
+  tone.connect(output).connect(limiter).connect(c.destination)
+  const room = c.createConvolver(),
+    wet = c.createGain()
+  room.buffer = impulse
+  wet.gain.value = 0.14
+  tone.connect(room).connect(wet).connect(output)
+  return { tone, output }
+}
+
 export class Piano {
   private ctx = new AudioContext({ latencyHint: 'interactive' })
   private buffers = new Map<number, AudioBuffer>()
-  private output = this.ctx.createGain()
-  private tone = this.ctx.createBiquadFilter()
   private active = new Map<string, Voice>()
   private all = new Set<Voice>()
   private pedal = false
@@ -13,26 +39,10 @@ export class Piano {
     new Float32Array(8),
     Float32Array.from([0, 1, 0.39, 0.21, 0.13, 0.06, 0.03, 0.02]),
   )
-  constructor() {
-    const c = this.ctx
-    const limiter = c.createDynamicsCompressor()
-    limiter.threshold.value = -9
-    limiter.ratio.value = 6
-    limiter.attack.value = 0.003
-    this.tone.type = 'lowpass'
-    this.tone.connect(this.output).connect(limiter).connect(c.destination)
-    const room = c.createConvolver(),
-      wet = c.createGain()
-    const impulse = c.createBuffer(2, c.sampleRate * 1.65, c.sampleRate)
-    for (let i = 0; i < 2; i++) {
-      const arr = impulse.getChannelData(i)
-      for (let j = 0; j < arr.length; j++)
-        arr[j] = (Math.random() * 2 - 1) * (1 - j / arr.length) ** 4
-    }
-    room.buffer = impulse
-    wet.gain.value = 0.14
-    this.tone.connect(room).connect(wet).connect(this.output)
-  }
+  private room = impulseResponse(this.ctx)
+  private graph = makeGraph(this.ctx, this.room)
+  private output = this.graph.output
+  private tone = this.graph.tone
   async load() {
     const results = await Promise.allSettled(
       samples.map(async (n) => {
@@ -53,7 +63,7 @@ export class Piano {
     this.output.gain.setTargetAtTime(v * 1.5, this.now, 0.01)
   }
   preset(i: number) {
-    this.tone.frequency.setTargetAtTime([11500, 2400, 18300][i], this.now, 0.02)
+    this.tone.frequency.setTargetAtTime(cutoffs[i], this.now, 0.02)
   }
   set sustain(on: boolean) {
     this.pedal = on
@@ -63,8 +73,27 @@ export class Piano {
     this.unlock()
     this.stop(id, true)
     if (this.all.size >= 64) this.fade(this.all.values().next().value!)
-    const c = this.ctx,
-      gain = c.createGain()
+    const voice = this.schedule(this.ctx, this.tone, n, when, until, velocity)
+    const { gain, source } = voice
+    this.active.set(id, voice)
+    this.all.add(voice)
+    source.onended = () => {
+      this.all.delete(voice)
+      if (this.active.get(id) === voice) this.active.delete(id)
+      source.disconnect()
+      gain.disconnect()
+    }
+  }
+  private schedule(
+    c: BaseAudioContext,
+    tone: BiquadFilterNode,
+    n: number,
+    when: number,
+    until?: number,
+    velocity = 100,
+    offset = 0,
+  ) {
+    const gain = c.createGain()
     const nearest = Math.round((n - 21) / 3) * 3 + 21
     const buffer = this.buffers.get(nearest)
     let source: AudioScheduledSourceNode
@@ -84,22 +113,41 @@ export class Piano {
         .exponentialRampToValueAtTime(0.0001, when + 5)
       source = s
     }
-    const voice = { gain, source, released: false }
-    this.active.set(id, voice)
-    this.all.add(voice)
-    source.onended = () => {
-      this.all.delete(voice)
-      if (this.active.get(id) === voice) this.active.delete(id)
-      source.disconnect()
-      gain.disconnect()
-    }
-    source.connect(gain).connect(this.tone)
-    source.start(when)
+    source.connect(gain).connect(tone)
+    if (source instanceof AudioBufferSourceNode)
+      source.start(when, offset * source.playbackRate.value)
+    else source.start(when)
     if (!buffer) source.stop(when + 5)
     if (until !== undefined) {
       const release = Math.max(when + 0.012, until)
       gain.gain.setTargetAtTime(0, release, 0.105)
       source.stop(release + 0.65)
+    }
+    return { gain, source, released: false }
+  }
+
+  async *render(piece: Piece, rate: number, preset: number, frames: number, hz: number) {
+    if (this.buffers.size !== samples.length)
+      throw Error('请等待钢琴采样加载完成，或检查系统 MP3 解码支持')
+    // Reconstruct the preceding release and convolution tail before each block.
+    const block = hz * 15
+    let room = this.room.sampleRate === hz ? this.room : undefined
+    for (let start = 0; start < frames; start += block) {
+      const end = Math.min(frames, start + block),
+        origin = Math.max(0, start - hz * 3)
+      const c = new OfflineAudioContext(2, end - origin, hz)
+      room ??= impulseResponse(c)
+      const { tone, output } = makeGraph(c, room)
+      tone.frequency.value = cutoffs[preset]
+      output.gain.value = 0.78 * 1.5
+      for (const n of piece.notes) {
+        const at = n.at / (1000 * rate) - origin / hz
+        if (at >= c.length / hz) break
+        const off = (n.ringUntil ?? n.off) / (1000 * rate) - origin / hz
+        if (off <= 0) continue
+        this.schedule(c, tone, n.pitch, Math.max(0, at), off, n.velocity, Math.max(0, -at))
+      }
+      yield { buffer: await c.startRendering(), skip: start - origin }
     }
   }
   private fade(v: Voice, fast = false) {

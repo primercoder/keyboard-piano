@@ -116,3 +116,58 @@ test('full movements have polyphony and substantial length', () => {
     expect(s.notes.some((n, i) => s.notes[i + 1]?.at === n.at)).toBe(true)
   }
 })
+
+import { zipSync, strToU8 } from 'fflate'
+import { decodeScore, parsePack } from '../src/library'
+import { filename, pcm, wavHeader } from '../src/export'
+const demo = {
+  format: 'pianora-1',
+  id: 'demo',
+  title: '乐曲',
+  author: '作者',
+  kind: '双手',
+  length: 1000,
+  notes: [
+    [60, 0, 400, 80, 650],
+    [72, 0, 200],
+  ],
+}
+test('pack includes timestamped notes and rejects invalid or ambiguous input', () => {
+  const raw = JSON.stringify(demo),
+    data = strToU8(raw)
+  expect(
+    parsePack(zipSync({ 'demo.json': data, 'README.md': data }), true)[0].piece.notes[0].ringUntil,
+  ).toBe(650)
+  for (const name of ['../bad.json', 'lib/demo.json', '/demo.json']) {
+    expect(() => parsePack(zipSync({ [name]: data }), true)).toThrow()
+  }
+  expect(() => parsePack(zipSync({ 'one.json': data, 'two.json': data }), true)).toThrow()
+  for (const changes of [
+    { id: '../test' },
+    { notes: [] },
+    { length: 1 },
+    {
+      notes: [
+        [60, 20, 21],
+        [65, 0, 1],
+      ],
+    },
+    { notes: [[109, 0, 12]] },
+    { notes: [[60, 0, 2, 45, 1]] },
+    { notes: [[60, 0, 3, 150]] },
+  ]) {
+    expect(() => decodeScore(JSON.stringify({ ...demo, ...changes }))).toThrow()
+  }
+})
+test('WAV header, clipping, interleave and safe portable filenames', () => {
+  const h = wavHeader(3)
+  expect(new TextDecoder().decode(h.slice(8, 16))).toBe('WAVEfmt ')
+  expect(new TextDecoder().decode(h.slice(36, 40))).toBe('data')
+  expect(new DataView(h.buffer).getUint32(40, true)).toBe(12)
+  expect(new Int16Array(pcm(new Float32Array([2, 0]), new Float32Array([-2, 1])).buffer)).toEqual(
+    new Int16Array([32767, -32767, 0, 32767]),
+  )
+  expect(filename('创作 08:55:43')).toBe('创作 08-55-43')
+  expect(filename('CON')).toBe('_CON')
+  expect(() => wavHeader(2 ** 30)).toThrow()
+})

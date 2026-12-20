@@ -8,11 +8,32 @@
 
 ## 创作与回放
 
-开启琴键上方的 **创作模式**，第一音开始计时。按 Esc 或再次点击开关即可保存。打开右上角的 **创作**，点作品回放，或选择重命名、删除。空白演奏不会保存。曲目与作品都可变速和循环。
+开启琴键上方的 **创作模式**，第一音开始计时。按 Esc 或再次点击开关即可保存。打开顶部的 **创作**，点作品回放，或选择导出音频、重命名、删除。空白演奏不会保存。曲目与作品都可变速和循环。
 
 - 作品保存在当前设备的应用本地存储中，清理应用数据会移除作品。浏览器和桌面版各自保存。
 - 每个音记录原始键位、Shift 状态、音高、相对按下和松开时间，以及延音结束时间。时间单位是毫秒。切换音色或改键后，作品仍按原有音高和时序播放，标注使用当前映射。
 - 曲库和创作共用同一个按键回放引擎，使用钢琴采样实时发声。创作模式不访问麦克风，也不生成录音文件。
+
+## 独立曲库
+
+Pianora 1.2.0 起支持[单独发布的曲库](https://github.com/primercoder/keyboard-piano-library)，无需重新安装程序即可更新曲目。程序保留原有内置曲目，首次启动即可离线演奏。
+
+1. 点击「曲库 → 下载曲包」打开发布页，或[直接下载最新 ZIP](https://github.com/primercoder/keyboard-piano-library/releases/latest/download/pianora-library.zip)。
+2. 点击「导入曲包」，选择 `pianora-library.zip` 或单首 JSON。相同曲目 ID 会更新，个人创作不受影响。
+3. 也可以打开「手动安装目录」，将 ZIP 里的 JSON 直接解压到显示的目录，点击刷新或重启。删除对应 JSON 后刷新，即可移除扩展曲目或恢复内置版本。
+
+| 系统 | 默认曲库目录 |
+| --- | --- |
+| Linux | `~/.config/com.primercoder.pianora/library/`，遵循 XDG_CONFIG_HOME |
+| Windows | `%APPDATA%\com.primercoder.pianora\library\` |
+
+[曲谱格式和打包方法](https://github.com/primercoder/keyboard-piano-library#制作曲谱)在独立仓库维护。曲包仅含按键时间表和说明。浏览器调试版将导入的曲目存入浏览器本地存储。
+
+## 导出音频
+
+在「曲库」或「创作」中，点击曲目右侧的下载图标，查看文件名、音色、播放速度和保存位置。默认使用系统下载目录，可点击「选择目录」更改。点击「导出 WAV」开始，遇到同名文件会自动编号。导出过程中可以取消。浏览器调试版遵循浏览器的下载设置。
+
+程序从头渲染整首曲子，保留和弦、触键力度和已记录的延音，使用当前钢琴音色与播放速度。输出为 44.1 kHz、16 位立体声 PCM WAV，每分钟约 10.6 MB。固定使用默认演奏音量，末尾留出 2.35 秒自然衰减。音量滑块、静音、节拍器和循环开关不影响文件。桌面版分段渲染并写入磁盘，完成后才生成目标 WAV 文件。
 
 ## 开始演奏
 
@@ -50,8 +71,6 @@ Space
 
 公开版本收录贝多芬《月光奏鸣曲》三个完整乐章和 8 首经典旋律的简易练习版，包含《致爱丽丝》《D 大调卡农》《欢乐颂》《小星星》《绿袖子》《四季 · 春》《新世界交响曲 · 归家》和《生日快乐》。简易练习版为单声部选段。按键文本记录顺序，回放使用精确时间戳，可同时演奏多个音。
 
-在 [src/songs.ts](src/songs.ts) 的 songsData 中可按曲名、作者、每分钟拍数、音符序列添加新曲目。例如 `C4 E4 G4:2 C5:0.5` 对应一拍、一拍、两拍和半拍。用 # 表示升号。
-
 内置 30 个 Yamaha C5 录音样本，按最近采样移调，三种音色共用一套录音。支持多音同时演奏、释放衰减、卷积混响和动态压缩。采样未就绪或无法解码时使用合成音。
 
 ## 开发与测试
@@ -67,6 +86,7 @@ npm run tauri dev
 
 ```sh
 npm test
+cargo test --manifest-path src-tauri/Cargo.toml
 npx playwright install chromium
 npm run test:e2e
 npm run build
@@ -85,3 +105,4 @@ npm run build
 
 - [Salamander Grand Piano V2](https://github.com/Tonejs/audio/tree/master/salamander) 由 Alexander Holm 录制，依照 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 使用。随附 Tone.js 分发的 MP3 版本和[原始说明](public/samples/README)。MP3 文件未修改，演奏时实时处理。
 - [Lucide](https://lucide.dev/) 图标使用[随附许可](public/LUCIDE-LICENSE.txt)。
+- 曲包读取使用 fflate，桌面端使用 Tauri API 和 Windows 文件夹选择器 rfd。参见[随附许可](public/FILE-TOOLS-LICENSES.txt)。

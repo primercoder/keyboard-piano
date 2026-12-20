@@ -1,5 +1,10 @@
 import {
   createElement,
+  Download,
+  Upload,
+  ExternalLink,
+  RefreshCw,
+  FolderOpen,
   Moon,
   Sun,
   Pencil,
@@ -51,6 +56,9 @@ import {
   sequence,
 } from './mapping'
 import { landscape } from './scene'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { exportWav, filename } from './export'
+import { refreshLibrary, importPack, libraryDir, libraryNotice } from './library'
 import { songs } from './songs'
 import { Piano } from './sound'
 import './style.css'
@@ -78,6 +86,12 @@ function initial() {
 }
 let map = initial()
 const piano = new Piano()
+let startupError = ''
+try {
+  await refreshLibrary()
+} catch (e) {
+  startupError = '无法读取扩展曲库 · ' + String(e)
+}
 const lastSong = read('songTitle')
 let songIndex = Math.max(
   0,
@@ -556,7 +570,7 @@ function run() {
 $('#play').onclick = () => (playing ? pause() : play())
 renderKeys()
 renderScore()
-piano.load().then((count) => {
+const samplesReady = piano.load().then((count) => {
   document.body.dataset.samples = String(30 - count)
   if (count) toast('部分采样不可用，已启用合成音补足')
 })
@@ -564,6 +578,7 @@ piano.load().then((count) => {
 function modal(title: string, content: string, wide = false) {
   pause()
   clearHands()
+  dialog.scrollTop = 0
   dialog.className = wide ? 'wide' : ''
   dialog.innerHTML = `<div class="modalTitle"><h2>${escapeText(title)}</h2>${btn('close', '关闭', X)}</div><div class="content">${content}</div>`
   $('#close').onclick = () => dialog.close()
@@ -583,19 +598,140 @@ dialog.onclick = (e) => {
   )
     dialog.close()
 }
-$('#library').onclick = () => {
+const exportButton = (i = 0) =>
+  `<button class="audioExport" data-export="${i}" title="导出音频" aria-label="导出音频">${icon(Download, 17)}</button>`
+function showExport(piece: Piece, back: () => void) {
+  const desktop = isTauri()
+  modal(
+    '导出音频',
+    `
+  <section class="exportCard">${icon(AudioLines, 28)}<div><strong>${escapeText(filename(piece.title))}.wav</strong>
+  <small>${preset.value} · ${rate}× · ${clock(piece.length / 1000 / rate + 2.35)}</small></div></section>
+  <p>WAV · 44.1 kHz · 16 位立体声</p>
+  <div class="packBar"><strong>保存位置</strong>${desktop ? '<button id="pickFolder">' + icon(FolderOpen, 16) + '选择目录</button>' : ''}</div>
+  <div class="path" id="folder">${desktop ? '正在读取下载目录…' : '浏览器下载目录'}</div>
+  <progress id="renderProgress" max="1" value="0" hidden></progress>
+  <p id="exportStatus" role="status">保留演奏力度、延音和混响。静音和节拍器不影响导出。</p>
+  <footer><button id="back">返回</button><button class="primary" id="saveWav">导出 WAV</button></footer>`,
+  )
+  const saveButton = $input('saveWav'),
+    folder = $('#folder'),
+    pick = $input('pickFolder')
+  const bar = $<HTMLProgressElement>('#renderProgress'),
+    status = $('#exportStatus'),
+    previous = $('#back')
+  const controller = new AbortController()
+  previous.onclick = back
+  if (desktop) {
+    saveButton.disabled = pick.disabled = true
+    invoke<string>('downloads')
+      .then((dir) => {
+        folder.textContent = dir
+        saveButton.disabled = pick.disabled = false
+      })
+      .catch((e) => (status.textContent = String(e)))
+    pick.onclick = async () => {
+      pick.disabled = saveButton.disabled = true
+      try {
+        const dir = await invoke<string | null>('choose_directory')
+        if (dir) folder.textContent = dir
+      } catch (e) {
+        status.textContent = String(e)
+      } finally {
+        pick.disabled = saveButton.disabled = false
+      }
+    }
+  }
+  saveButton.onclick = async () => {
+    const cancel = () => controller.abort()
+    dialog.addEventListener('close', cancel, { once: true })
+    previous.textContent = '取消导出'
+    previous.onclick = () => controller.abort()
+    saveButton.disabled = true
+    if (pick) pick.disabled = true
+    bar.value = 0
+    bar.hidden = false
+    status.textContent = '正在准备钢琴采样…'
+    try {
+      await samplesReady
+      const path = await exportWav(
+        piano,
+        piece,
+        rate,
+        preset.selectedIndex,
+        controller.signal,
+        (v) => {
+          bar.value = v
+          status.textContent = '正在渲染 · ' + Math.round(v * 100) + '%'
+        },
+      )
+      status.textContent = '已导出 · ' + path
+      saveButton.textContent = '完成'
+      saveButton.onclick = () => dialog.close()
+    } catch (e) {
+      status.textContent = controller.signal.aborted ? '已取消导出' : '导出失败 · ' + String(e)
+      if (pick) pick.disabled = false
+      if (controller.signal.aborted) saveButton.hidden = true
+    } finally {
+      dialog.removeEventListener('close', cancel)
+      previous.textContent = '返回'
+      previous.onclick = back
+      bar.hidden = true
+      saveButton.disabled = false
+    }
+  }
+}
+function showLibrary(message = '') {
   modal(
     '曲库',
     `<label class="search">${icon(Search)}<input id="search" placeholder="搜索曲名或作曲家" /></label>
- <p>钢琴曲 · ${songs.length} 首</p><div id="list"></div>`,
+ <div class="packBar"><span>钢琴曲 · ${songs.length} 首</span>
+ <button id="reloadPack" title="重新扫描曲库目录" aria-label="刷新曲库">${icon(RefreshCw, 16)}</button>
+ <button id="getPack">${icon(ExternalLink, 15)}下载曲包</button>
+ <button id="importPack">${icon(Upload, 16)}导入曲包</button></div>
+ <input id="packFile" type="file" accept=".zip,.json" hidden>
+ ${libraryDir ? `<details class="packHelp"><summary>手动安装目录</summary><div class="path">${escapeText(libraryDir)}</div>将曲包解压到此目录，点击刷新曲库。</details>` : ''}
+ <div id="packMessage" role="status"></div><div id="list"></div>`,
   )
+  const notice = $('#packMessage')
+  notice.textContent = [message, libraryNotice || startupError].filter(Boolean).join(' · ')
+  const file = $input('packFile')
+  $('#importPack').onclick = () => file.click()
+  $('#getPack').onclick = () => {
+    if (isTauri()) void invoke('open_releases').catch((e) => (notice.textContent = String(e)))
+    else
+      window.open(
+        'https://github.com/primercoder/keyboard-piano-library/releases/latest',
+        '_blank',
+        'noopener',
+      )
+  }
+  async function reload(pack?: File) {
+    notice.textContent = '正在读取曲谱…'
+    try {
+      const before = songs.length
+      const count = pack ? await importPack(pack) : await refreshLibrary()
+      startupError = ''
+      if (!song.created) choose(songs.find((s) => s.title === song.title) ?? songs[0])
+      if (notice.isConnected && dialog.open)
+        showLibrary(pack ? `已导入 ${count} 首 · 新增 ${songs.length - before} 首` : '已刷新曲库')
+    } catch (e) {
+      notice.textContent = '读取失败 · ' + String(e)
+    } finally {
+      file.value = ''
+    }
+  }
+  file.onchange = () => {
+    if (file.files?.length) void reload(file.files[0])
+  }
+  $('#reloadPack').onclick = () => void reload()
   function filter() {
     const q = $input('search').value.trim().toLowerCase()
     $('#list').innerHTML =
       songs
         .map((s, i) =>
           (s.title + s.author).toLowerCase().includes(q)
-            ? `<button data-song="${i}" class="song ${song === s ? 'selected' : ''}"><span>${i === songIndex ? icon(AudioLines) : String(i + 1).padStart(2, '0')}</span><div>${s.title}<small>${s.author} · ${s.kind}</small></div><small>${clock(s.length / 1000)}</small></button>`
+            ? `<div class="work"><button data-song="${i}" class="song ${song === s ? 'selected' : ''}"><span>${i === songIndex ? icon(AudioLines) : String(i + 1).padStart(2, '0')}</span><div>${escapeText(s.title)}<small>${escapeText(s.author)} · ${escapeText(s.kind)}</small></div><small>${clock(s.length / 1000)}</small></button>${exportButton(i)}</div>`
             : '',
         )
         .join('') || '<p>没有匹配的曲目</p>'
@@ -603,13 +739,27 @@ $('#library').onclick = () => {
   $('#search').oninput = filter
   filter()
   $('#list').onclick = (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-song]')
+    const target = e.target as HTMLElement
+    const download = target.closest<HTMLElement>('[data-export]')
+    if (download) {
+      const q = $input('search').value,
+        top = dialog.scrollTop
+      showExport(songs[Number(download.dataset.export)], () => {
+        showLibrary()
+        $input('search').value = q
+        $('#search').dispatchEvent(new Event('input'))
+        dialog.scrollTop = top
+      })
+      return
+    }
+    const b = target.closest<HTMLElement>('[data-song]')
     if (b) {
       choose(songs[Number(b.dataset.song)])
       dialog.close()
     }
   }
 }
+$('#library').onclick = () => showLibrary()
 const textScore = () =>
   sequence(
     map,
@@ -903,9 +1053,10 @@ function showWorks() {
     const row = document.createElement('div')
     row.className = 'work'
     row.innerHTML = `<button class="song ${song === w ? 'selected' : ''}"><span>${icon(Play, 17)}</span><div>${escapeText(w.title)}<small>${new Date(w.created!).toLocaleString()} · ${w.notes.length} 个音 · ${clock(w.length / 1000)}</small></div></button>
-   <button title="重命名" aria-label="重命名">${icon(Pencil, 16)}</button><button title="删除" aria-label="删除">${icon(Trash2, 16)}</button>`
+   ${exportButton()}<button title="重命名" aria-label="重命名">${icon(Pencil, 16)}</button><button title="删除" aria-label="删除">${icon(Trash2, 16)}</button>`
     list.append(row)
-    const [open, rename, remove] = row.querySelectorAll('button')
+    const [open, download, rename, remove] = row.querySelectorAll('button')
+    download.onclick = () => showExport(w, showWorks)
     open.onclick = () => {
       dialog.close()
       choose(w)

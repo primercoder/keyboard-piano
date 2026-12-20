@@ -1,7 +1,7 @@
 {
   "name": "keyboard-piano",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --bypass-lock",
@@ -11,6 +11,8 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.12.5",
+    "fflate": "^0.8.4",
     "lucide": "^1.94.0"
   },
   "devDependencies": {
