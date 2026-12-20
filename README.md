@@ -1,0 +1,71 @@
+# Pianora · 键盘钢琴
+
+用 48 个美式键位弹奏 88 键钢琴。基于 Tauri 2、TypeScript、Web Audio 和 Canvas，支持 Linux 与 Windows。音源、曲谱和界面资源随应用打包，演奏无需网络。
+
+![Pianora 演奏界面](docs/pianora.png)
+
+## 开始演奏
+
+按下 C 可弹奏中央 C。试试按住 Shift 依次敲击 E、W、E、W、E，这就是默认键位下《致爱丽丝》的开头。也可以用鼠标或触屏在琴键上滑奏。
+
+- 点 **曲库** 搜索曲目。点播放试听，可调节速度、循环或点按键谱跳转。
+- 打开 **跟弹模式**，根据亮起的琴键弹奏。弹对后才会前进。展开按键谱可查看并复制全曲的按键文本。
+- 右键琴键或点 **键位设置**，选定音高后按下实体键或点击虚拟键。保存后，钢琴标注、跟弹和复制文本会同步更新。设置保存在本机。
+- 可切换三角、柔和、明亮三种音色，控制音量、延音和独立节拍器。切出窗口会停止播放并释放按键。
+
+### 默认键位
+
+按键按美式键盘的物理位置识别，字母大小写无关。最后一个键位是空格。
+
+```text
+`1234567890-=
+qwertyuiop[]\
+asdfghjkl;'
+zxcvbnm,./
+Space
+```
+
+| 音区 | 音高 | 分配方式 |
+| --- | --- | --- |
+| 低音区 | A0 – E4 | 按顺序取前 44 个键位 |
+| 高音区 | F4 – C8 | 按顺序取后 44 个键位 |
+
+同区内键位唯一，占用已有键位时自动交换两个音的绑定。两区共用的键位直接按发低音，按住 Shift 发高音。独占键位有无 Shift 均可使用。⇧ 表示需要 Shift，␣ 表示空格。默认有 40 个键位跨区复用，逗号、句点、斜杠和空格直接触发最高的四个音。实体键盘能同时识别的按键组合取决于硬件。
+
+### 曲谱和音源
+
+内置 8 首经典旋律的简易练习版，包含《致爱丽丝》《D 大调卡农》《欢乐颂》《小星星》《绿袖子》《四季 · 春》《新世界交响曲 · 归家》和《生日快乐》。曲目为手工编排的单声部选段。按键文本记录顺序，播放时值来自曲谱。
+
+在 [src/songs.ts](src/songs.ts) 的 songsData 中可按曲名、作者、每分钟拍数、音符序列添加新曲目。例如 `C4 E4 G4:2 C5:0.5` 对应一拍、一拍、两拍和半拍。用 # 表示升号。
+
+内置 30 个 Yamaha C5 录音样本，按最近采样移调，三种音色共用一套录音。支持多音同时演奏、释放衰减、卷积混响和动态压缩。采样未就绪或无法解码时使用合成音。
+
+## 开发与测试
+
+建议使用 Node.js 24 或更新版本、npm、Rust stable 和 [Tauri 2 系统依赖](https://v2.tauri.app/start/prerequisites/)。Linux 需要 WebKitGTK 4.1 和支持 MP3 的 GStreamer 插件，Debian / Ubuntu 可使用 gstreamer1.0-plugins-good。Windows 需要 WebView2 和 MSVC C++ 构建工具。
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+也可用 `npm run dev` 在浏览器调试前端。运行测试和构建前端的命令如下。
+
+```sh
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run build
+```
+
+单元测试遍历全部 88 × 48 种单次改键，检查映射往返、曲谱音高和节拍。Playwright 测试覆盖窗口适配、采样解码、输出信号、演奏、跟弹、改键持久化及播放控制。Linux 已安装 Google Chrome 时会优先使用它。
+
+| 目标系统 | 在对应系统构建 | 输出位置 |
+| --- | --- | --- |
+| Debian / Ubuntu | `npm run tauri build -- --bundles deb` | `src-tauri/target/release/bundle/deb/` |
+| Windows | `npm run tauri build -- --bundles nsis` | `src-tauri/target/release/bundle/nsis/` |
+
+## 第三方资源
+
+- [Salamander Grand Piano V2](https://github.com/Tonejs/audio/tree/master/salamander) 由 Alexander Holm 录制，依照 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 使用。随附 Tone.js 分发的 MP3 版本和[原始说明](public/samples/README)。MP3 文件未修改，演奏时实时处理。
+- [Lucide](https://lucide.dev/) 图标使用[随附许可](public/LUCIDE-LICENSE.txt)。
