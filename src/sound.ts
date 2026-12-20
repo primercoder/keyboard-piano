@@ -59,7 +59,7 @@ export class Piano {
     this.pedal = on
     if (!on) for (const v of this.all) if (v.released) this.fade(v)
   }
-  play(id: string, n: number, when = this.now) {
+  play(id: string, n: number, when = this.now, until?: number, velocity = 100) {
     this.unlock()
     this.stop(id, true)
     if (this.all.size >= 64) this.fade(this.all.values().next().value!)
@@ -72,7 +72,7 @@ export class Piano {
       const s = c.createBufferSource()
       s.buffer = buffer
       s.playbackRate.value = 2 ** ((n - nearest) / 12)
-      gain.gain.value = 0.86
+      gain.gain.value = (0.86 * velocity) / 100
       source = s
     } else {
       const s = c.createOscillator()
@@ -96,6 +96,11 @@ export class Piano {
     source.connect(gain).connect(this.tone)
     source.start(when)
     if (!buffer) source.stop(when + 5)
+    if (until !== undefined) {
+      const release = Math.max(when + 0.012, until)
+      gain.gain.setTargetAtTime(0, release, 0.105)
+      source.stop(release + 0.65)
+    }
   }
   private fade(v: Voice, fast = false) {
     const t = this.now

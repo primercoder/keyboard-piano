@@ -1,0 +1,426 @@
+.extras,
+.metro,
+.bpm,
+.takeInfo,
+.work {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.extras {
+  gap: clamp(8px, 1.2vw, 21px);
+}
+.extras button {
+  color: #5f637a;
+}
+.extras button:hover {
+  color: var(--purple);
+}
+h1 {
+  max-width: 43vw;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.title span {
+  white-space: nowrap;
+}
+#played {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 17vw;
+}
+.sound > *:not(.grow, #played) {
+  flex-shrink: 0;
+}
+.bpm {
+  gap: 3px;
+  border: 1px solid #dddfea;
+  background: #fff;
+  border-radius: 9px;
+  height: 31px;
+  box-shadow: 0 1px 2px #29255608;
+}
+.bpm button {
+  min-width: 27px;
+  color: var(--muted);
+  height: 100%;
+  min-height: 0;
+}
+.bpm button:hover {
+  color: var(--purple);
+}
+.bpm svg {
+  width: 14px;
+}
+.bpm small {
+  font-size: 10px;
+  color: var(--muted);
+}
+#tempo {
+  background: none;
+  appearance: textfield;
+  border: 0;
+  font-variant-numeric: tabular-nums;
+  width: 3.2ch;
+  font-weight: 600;
+  text-align: center;
+  padding: 0;
+}
+#tempo::-webkit-inner-spin-button,
+#tempo::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+}
+#record b,
+.takeInfo b {
+  width: 9px;
+  height: 9px;
+  background: #ed627a;
+  border-radius: 50%;
+}
+#record[aria-checked='true'] i {
+  background: #e3546d;
+}
+.takeInfo {
+  display: none;
+}
+.recording .takeInfo {
+  display: flex;
+  color: var(--muted);
+  margin-top: 20px;
+}
+.recording .title span {
+  color: #be3650;
+  background: #ffe6ef;
+}
+.recording .takeInfo b {
+  animation: blink 1.4s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.38;
+  }
+}
+#recordTime {
+  font-size: 24px;
+  color: #383652;
+  font-variant-numeric: tabular-nums;
+  margin-right: 10px;
+}
+.recording :is(.player, .time, #scrollScore, .score .tools button, .score .rule) {
+  display: none;
+}
+.recording .score {
+  padding-bottom: clamp(20px, 3vh, 35px);
+}
+.recording .strip {
+  min-height: calc(clamp(38px, 5.45vh, 60px) + 28px);
+}
+.recording #track {
+  pointer-events: none;
+}
+.recording #track:empty:before {
+  content: '等待演奏…';
+  color: var(--muted);
+  font-size: 14px;
+}
+.recording #mapping {
+  opacity: 0.45;
+}
+.recording :disabled {
+  cursor: default;
+}
+#track {
+  cursor: grab;
+  touch-action: pan-y;
+  overflow-y: hidden;
+}
+#track:active {
+  cursor: grabbing;
+}
+#track .tile {
+  user-select: none;
+  -webkit-user-select: none;
+}
+#scrollScore {
+  width: 100%;
+  height: 14px;
+  display: block;
+  margin: 6px 0 0;
+  background: transparent;
+  cursor: ew-resize;
+}
+#scrollScore::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9px;
+  background: var(--line);
+}
+#scrollScore::-webkit-slider-thumb {
+  width: clamp(42px, 6vw, 104px);
+  height: 7px;
+  background: #afa3db;
+  border-radius: 9px;
+  margin-top: -1.5px;
+}
+#scrollScore::-moz-range-track {
+  height: 4px;
+  background: var(--line);
+}
+#scrollScore::-moz-range-thumb {
+  width: 70px;
+  height: 7px;
+  background: #afa3db;
+  border-radius: 9px;
+}
+#scrollScore:hover::-webkit-slider-thumb,
+#scrollScore:active::-webkit-slider-thumb {
+  background: var(--purple);
+}
+#scrollScore:disabled {
+  visibility: hidden;
+}
+.recording #scrollScore {
+  display: none;
+}
+.score {
+  padding-bottom: clamp(5px, 1.2vh, 18px);
+}
+.strip {
+  margin-top: clamp(6px, 1.5vh, 18px);
+}
+.work {
+  padding: 4px 0;
+  min-height: 65px;
+  gap: 7px;
+}
+.work .song {
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.work > .song ~ button {
+  color: var(--muted);
+}
+.work > .song ~ button:hover {
+  color: var(--purple);
+}
+.work input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.danger {
+  background: #c83e56;
+}
+.empty {
+  padding: 24px;
+  background: #f5f6fb;
+  border-radius: 12px;
+}
+#sheet .tile {
+  content-visibility: auto;
+  contain-intrinsic-size: 46px 62px;
+}
+#sheet {
+  max-height: 52vh;
+  overflow: auto;
+}
+@media (max-width: 1120px) {
+  .sound {
+    gap: 13px;
+  }
+  .sound > .select {
+    margin-left: -6px;
+  }
+  #played {
+    max-width: 10vw;
+  }
+  .sound button[role='switch'] {
+    gap: 6px;
+  }
+  nav {
+    gap: 14px;
+  }
+  .metro {
+    gap: 7px;
+  }
+}
+@media (max-width: 960px) {
+  .sound {
+    gap: 10px;
+    font-size: 13px;
+  }
+  .sound .rule,
+  .sound > #played {
+    display: none;
+  }
+  .legend {
+    font-size: 12px;
+    gap: 10px;
+  }
+  #preset {
+    font-size: 14px;
+  }
+}
+@media (max-height: 810px) {
+  .strip {
+    margin-top: 6px;
+  }
+  #scrollScore {
+    margin-top: 4px;
+  }
+  .score {
+    padding-bottom: 5px;
+  }
+}
+@media (max-height: 710px) {
+  .strip {
+    margin-top: 3px;
+  }
+  #scrollScore {
+    height: 11px;
+    margin-top: 3px;
+  }
+  .recording .strip {
+    min-height: 58px;
+  }
+  #bed {
+    height: 26vh;
+  }
+}
+:root.dark {
+  color-scheme: dark;
+  background: #10121e;
+  color: #eef0ff;
+  --muted: #abb0cc;
+  --purple: #b09bff;
+  --line: #383b52;
+  --rail: #383b52;
+}
+.dark header,
+.dark .music,
+.dark dialog,
+.dark .modalTitle {
+  background: #1a1d2d;
+  border-color: #2a2e45;
+}
+.dark .hero {
+  background: #20223b;
+}
+.dark h1,
+.dark .player,
+.dark #recordTime {
+  color: #f5f4ff;
+}
+.dark .title span {
+  background: #403867;
+  color: #e5dcff;
+}
+.dark .time,
+.dark #author {
+  color: #c1c1df;
+}
+.dark #seek {
+  --rail: #53537b;
+}
+.dark .rule {
+  background: #414258;
+}
+.dark
+  :is(
+    #help,
+    .extras button,
+    #copy,
+    #full,
+    p,
+    .legend,
+    .tile small,
+    #pitches small,
+    textarea,
+    .search
+  ) {
+  color: #b1b6d1;
+}
+.dark .strip:after {
+  background: linear-gradient(90deg, transparent, #1a1d2d);
+}
+.dark .tile b,
+.dark .bpm,
+.dark kbd,
+.dark .empty,
+.dark textarea,
+.dark input:not([type='range']) {
+  background: #262a3d;
+  border-color: #373b52;
+  color: #ebeaff;
+}
+.dark .tile b {
+  box-shadow: 0 2px 0 #10111e;
+}
+.dark .tile.current b,
+.dark #play,
+.dark .primary,
+.dark button[aria-checked='true'] i {
+  background: #7857de;
+  color: white;
+  border-color: #987aff;
+}
+.dark .tile.current small,
+.dark .tile:not(.current) svg {
+  color: #b8a1ff;
+}
+.dark button[role='switch'][aria-checked='false'] i {
+  background: #474d65;
+}
+.dark #record[aria-checked='true'] i,
+.dark .danger {
+  background: #cf4868;
+}
+.dark .selected,
+.dark .song:hover,
+.dark #pitches button:hover,
+.dark #layout button:hover,
+.dark .zones button:hover {
+  background: #342e54 !important;
+}
+.dark select option {
+  background: #1c1e2c;
+}
+.dark .search input {
+  background: transparent !important;
+}
+.dark .case {
+  box-shadow:
+    inset 0 1px 1px #ffffff36,
+    0 10px 20px #06060e88;
+}
+
+.sheetHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sheetHeader button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#pageNum {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dark .tile.current small {
+  color: var(--purple);
+}
+.dark #theme:hover,
+.dark #help:hover {
+  color: var(--purple);
+}
+.dark .recording .title span {
+  background: #5c2f47;
+  color: #ffbcce;
+}

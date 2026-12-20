@@ -1,3 +1,8 @@
+import { score, type Piece } from './performance'
+import first from './scores/moonlight1.json'
+import second from './scores/moonlight2.json'
+import third from './scores/moonlight3.json'
+
 // Notes use scientific pitch notation. The suffix after ":" is duration in beats.
 export function parse(score: string) {
   let beat = 0
@@ -71,8 +76,40 @@ const songsData: [string, string, number, string][] = [
     'G3:0.75 G3:0.25 A3 G3 C4 B3:2 G3:0.75 G3:0.25 A3 G3 D4 C4:2 G3:0.75 G3:0.25 G4 E4 C4 B3 A3 F4:0.75 F4:0.25 E4 C4 D4 C4:3',
   ],
 ]
-export const songs = songsData.map(([title, author, bpm, score]) => {
-  const notes = parse(score)
-  const last = notes[notes.length - 1]
-  return { title, author, bpm, notes, beats: last.beat + last.duration }
+
+const shortPieces = songsData.map(([title, author, bpm, text]) => {
+  const unit = 60000 / bpm
+  const parsed = parse(text)
+  const last = parsed[parsed.length - 1]
+  return score(
+    title,
+    author,
+    '简易版',
+    parsed.map((n) => ({
+      pitch: n.pitch,
+      at: n.beat * unit,
+      off: (n.beat + n.duration * 0.91) * unit,
+    })),
+    (last.beat + last.duration) * unit,
+  )
 })
+function arrangement(title: string, author: string, kind: string, rows: number[][]) {
+  return score(
+    title,
+    author,
+    kind,
+    rows.map(([pitch, at, off, velocity]) => ({ pitch, at, off, velocity })),
+  )
+}
+const names = ['第一乐章', '第二乐章', '第三乐章']
+const sonata = [first, second, third].map((rows, i) =>
+  arrangement('月光奏鸣曲 · ' + names[i], '路德维希·范·贝多芬', '完整乐章', rows),
+)
+const local = import.meta.glob<number[][]>('./local-scores/summer.json', {
+  eager: true,
+  import: 'default',
+})
+const extras = Object.values(local).map((data) =>
+  arrangement('菊次郎的夏天 · Summer', '久石让', '练习编配', data),
+)
+export const songs: Piece[] = [shortPieces[0], ...extras, ...sonata, ...shortPieces.slice(1)]

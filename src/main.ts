@@ -1,5 +1,12 @@
 import {
   createElement,
+  Moon,
+  Sun,
+  Pencil,
+  Trash2,
+  Minus,
+  Plus,
+  NotebookPen,
   Piano as PianoIcon,
   Music2,
   ListMusic,
@@ -47,6 +54,9 @@ import { landscape } from './scene'
 import { songs } from './songs'
 import { Piano } from './sound'
 import './style.css'
+import './studio.css'
+import { Take, position, type Piece } from './performance'
+import { ScoreStrip } from './strip'
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const icon = (name: IconNode, size = 19) =>
   createElement(name, { width: size, height: size, 'stroke-width': 1.85, 'aria-hidden': 'true' })
@@ -68,7 +78,13 @@ function initial() {
 }
 let map = initial()
 const piano = new Piano()
-let songIndex = Number(read('song')) || 0
+const lastSong = read('songTitle')
+let songIndex = Math.max(
+  0,
+  songs.findIndex((s) => JSON.stringify(s.title) === lastSong),
+)
+let take: Take | undefined,
+  ticker = 0
 let song = songs[songIndex] ?? songs[0],
   index = 0,
   playing = false,
@@ -83,10 +99,10 @@ const $input = (id: string) => $<HTMLInputElement>('#' + id)
 $('#app').innerHTML = `
 <header><nav>
 <div class="brand"><img src="/logo.svg" alt="">Pianora</div>
-${btn('library', '曲库', ListMusic, '曲库')}${btn('mapping', '键位设置', Keyboard, '键位设置')}
+${btn('library', '曲库', ListMusic, '曲库')}${btn('works', '创作', NotebookPen, '创作')}${btn('mapping', '键位设置', Keyboard, '键位设置')}
 <span class="rule"></span>
 <div class="volume">${btn('mute', '静音', Volume2)}<input aria-label="音量" type="range" id="volume" min="0" max="100" value="78"></div>
-${btn('help', '使用帮助', CircleHelp)}
+<div class="extras">${btn('theme', '切换主题', Moon)}${btn('help', '使用帮助', CircleHelp)}</div>
 </nav></header>
 <main>
 <section class="music">
@@ -95,7 +111,7 @@ ${btn('help', '使用帮助', CircleHelp)}
 <div class="details">
 <div class="title"><h1></h1><span>简易版</span></div>
 <div id="author"></div>
-<div class="player">
+<div class="takeInfo"><b></b><span id="recordTime"></span><kbd>Esc</kbd> 结束创作</div><div class="player">
 ${btn('prev', '上一首', SkipBack)}${btn('play', '播放示范', Play)}${btn('next', '下一首', SkipForward)}
 <span class="rule"></span>
 <label class="select"><select aria-label="播放速度" id="speed">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => `<option value="${n}" ${n === 1 ? 'selected' : ''}>${Number.isInteger(n) ? n.toFixed(1) : n}×</option>`).join('')}</select>${icon(ChevronDown, 15)}</label>
@@ -111,7 +127,7 @@ ${switcher('follow', '跟弹模式')}
 <span class="rule"></span>
 ${btn('copy', '复制按键序列', Copy)}${btn('full', '查看完整曲谱', Maximize2)}
 </div>
-<div class="strip"><div id="track"></div></div>
+<div class="strip"><div id="track"></div></div><input id="scrollScore" type="range" step="1" min="0" aria-label="横向浏览按键谱">
 </div>
 </section>
 <section class="instrument">
@@ -119,10 +135,12 @@ ${btn('copy', '复制按键序列', Copy)}${btn('full', '查看完整曲谱', Ma
 ${icon(PianoIcon, 21)}<label class="select"><select aria-label="钢琴音色" id="preset"><option>三角钢琴</option><option>柔和钢琴</option><option>明亮钢琴</option></select>${icon(ChevronDown, 16)}</label>
 <span class="rule"></span>
 ${switcher('sustain', '延音', AudioLines)}
-${btn('met', '节拍器', Metronome, '节拍器')}
+<div class="metro">${btn('met', '节拍器', Metronome, '节拍器')}
+<div class="bpm">${btn('slower', '减慢', Minus)}<input id="tempo" type="number" aria-label="节拍速度" min="40" max="220"><small>BPM</small>${btn('faster', '加快', Plus)}</div></div>
 <div class="grow"></div>
 <div id="played"></div>
-${switcher('labels', '键位标注')}
+${switcher('labels', '键位标注')}<span class="rule"></span>
+<button role="switch" aria-checked="false" id="record"><b></b><span id="recordTitle">创作模式</span><i></i></button>
 </div>
 <div class="case"><div id="bed"></div></div>
 <div class="legend">
@@ -134,7 +152,22 @@ ${switcher('labels', '键位标注')}
 </section>
 </main>
 <dialog></dialog><div id="toast" role="status"></div>`
-landscape($('canvas'))
+const repaint = landscape($('canvas'))
+function theme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark)
+  $('#theme').innerHTML = icon(dark ? Sun : Moon)
+  $('#theme').setAttribute(
+    'aria-label',
+    ($('#theme').title = dark ? '切换浅色模式' : '切换深色模式'),
+  )
+  repaint()
+}
+theme(read('dark') === 'true')
+$('#theme').onclick = () => {
+  const dark = !document.documentElement.classList.contains('dark')
+  theme(dark)
+  save('dark', dark)
+}
 const dialog = $<HTMLDialogElement>('dialog')
 let toastId = 0
 function toast(s: string) {
@@ -187,6 +220,7 @@ function switches() {
 switches()
 $('#sustain').onclick = () => {
   sustain = !sustain
+  take?.sustain(sustain, performance.now())
   save('sustain', sustain)
   switches()
 }
@@ -217,10 +251,20 @@ function highlight() {
   actives.forEach((n) => pianoKey(n).classList.add('down'))
   $('#played').textContent = Array.from(actives, noteName).join('  ')
 }
-function press(id: string, n: number) {
+function press(id: string, n: number, shift?: boolean) {
   if (held.has(id)) return
   held.set(id, n)
   piano.play(id, n)
+  if (take) {
+    take.down(id, n, performance.now(), shift)
+    const last = take.notes.length - 1
+    track.querySelector('.current')?.classList.remove('current')
+    track.insertAdjacentHTML('beforeend', tile(n, last))
+    track.lastElementChild?.classList.add('current')
+    if (track.children.length > 70) track.firstElementChild?.remove()
+    track.scrollLeft = track.scrollWidth
+    $('#count').textContent = take.notes.length + ' 个音'
+  }
   highlight()
   if (follow && !playing) {
     if (n === song.notes[index].pitch) {
@@ -232,7 +276,8 @@ function press(id: string, n: number) {
         seekTo(0)
       } else seekTo(index + 1)
     } else {
-      const current = $('.current')
+      const current = document.querySelector<HTMLElement>('#track .current')
+      if (!current) return
       current.classList.remove('miss')
       void current.offsetHeight
       current.classList.add('miss')
@@ -241,6 +286,7 @@ function press(id: string, n: number) {
 }
 function release(id: string) {
   if (!held.delete(id)) return
+  take?.up(id, performance.now())
   piano.stop(id)
   highlight()
 }
@@ -258,6 +304,7 @@ function touch(e: PointerEvent) {
 }
 bed.onpointerdown = (e) => {
   if (e.button !== 0) return
+  tempo.blur()
   e.preventDefault()
   bed.setPointerCapture(e.pointerId)
   touch(e)
@@ -269,7 +316,7 @@ bed.onpointerup = bed.onlostpointercapture = bed.onpointercancel = (e) => releas
 bed.oncontextmenu = (e) => {
   e.preventDefault()
   const n = Number((e.target as HTMLElement).closest<HTMLElement>('[data-note]')?.dataset.note)
-  if (n) openMapping(n)
+  if (n && !take) openMapping(n)
 }
 const shifts = new Set<string>()
 function shiftState(on: boolean) {
@@ -278,7 +325,25 @@ function shiftState(on: boolean) {
 }
 let editKey: ((key: string) => void) | undefined
 window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return
+  if (!dialog.open && e.key === 'Escape' && take) {
+    e.preventDefault()
+    finishTake()
+    return
+  }
+  if (!dialog.open && !e.metaKey && !e.altKey && e.ctrlKey && ['KeyJ', 'KeyM'].includes(e.code)) {
+    e.preventDefault()
+    if (!e.repeat) $(e.code === 'KeyJ' ? '#sustain' : '#met').click()
+    return
+  }
+  if (e.target === tempo && e.key === 'Escape') tempo.blur()
+  if (e.target === tempo && e.code.startsWith('Key')) tempo.blur()
+  if (
+    e.metaKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    (e.target === tempo && document.activeElement === tempo)
+  )
+    return
   const k = fromCode(e.code)
   if (dialog.open) {
     if (editKey && k) {
@@ -294,7 +359,7 @@ window.addEventListener('keydown', (e) => {
   if (!k) return
   e.preventDefault()
   const pitch = resolve(map, k, e.shiftKey)
-  if (!e.repeat && pitch !== undefined) press(e.code, pitch)
+  if (!e.repeat && pitch !== undefined) press(e.code, pitch, e.shiftKey)
 })
 window.addEventListener('keyup', (e) => {
   if (e.code.startsWith('Shift')) {
@@ -304,6 +369,7 @@ window.addEventListener('keyup', (e) => {
   release(e.code)
 })
 function clearHands() {
+  take?.releaseAll(performance.now())
   held.clear()
   shifts.clear()
   highlight()
@@ -318,76 +384,87 @@ window.addEventListener('blur', () => {
 
 const track = $('#track'),
   seek = $input('seek')
-const duration = () => 60 / song.bpm / rate
-let beat = 0,
+const strip = new ScoreStrip(
+  track,
+  $input('scrollScore'),
+  (i) => tile(song.notes[i].pitch, i),
+  () => playing,
+  (i) => seekTo(i, false),
+)
+let time = 0,
   start = 0,
   frame = 0,
   next = 0
 function tile(n: number, i: number) {
   const b = binding(map, n)
-  return `<button class="tile" data-i="${i}" title="跳至第 ${i + 1} 音"><b>${b.shift ? arrow : ''}${pad(b.key)}</b><small>${noteName(n)}</small></button>`
+  const at = (take?.notes ?? song.notes)[i].at
+  const when = clock(at / 1000) + '.' + String(Math.floor(at) % 1000).padStart(3, '0')
+  return `<button class="tile" data-i="${i}" title="第 ${i + 1} 音 · ${when}"><b>${b.shift ? arrow : ''}${pad(b.key)}</b><small>${noteName(n)}</small></button>`
 }
 function renderScore() {
   $('h1').textContent = song.title
+  $('h1').title = song.title
+  $('.title span').textContent = song.kind
   $('#author').textContent = song.author
-  track.innerHTML = song.notes.map(({ pitch }, i) => tile(pitch, i)).join('')
-  seek.max = String(song.beats)
-  $('#total').textContent = clock(song.beats * duration())
-  update()
+  seek.max = String(song.length)
+  $('#total').textContent = clock(song.length / 1000 / rate)
+  strip.reset(song.notes.length, index)
+  update(true)
 }
-function update() {
-  seek.value = String(beat)
+function showTime() {
+  seek.value = String(time)
   progress(seek)
-  $('#elapsed').textContent = clock(beat * duration())
+  $('#elapsed').textContent = clock(time / 1000 / rate)
+}
+function update(force = false) {
+  showTime()
   $('#count').textContent = `${index + 1} / ${song.notes.length}`
-  const current = track.children[index] as HTMLElement
-  track.querySelector('.current')?.classList.remove('current')
-  current.classList.add('current')
-  track.scrollLeft = Math.max(0, current.offsetLeft - track.clientWidth * 0.22)
+  strip.show(index, force)
   document.querySelector('.target')?.classList.remove('target')
   if (follow) pianoKey(song.notes[index].pitch).classList.add('target')
 }
-window.addEventListener('resize', update)
-const atBeat = (b: number) => song.notes.findLastIndex((v) => v.beat <= b)
-function seekTo(i: number) {
+function seekTo(i: number, force = true, ms = song.notes[i].at) {
   const resume = playing
   pause()
   index = i
-  beat = song.notes[i].beat
-  update()
+  time = ms
+  update(force)
   if (resume) play()
 }
-track.onclick = (e) => {
-  const j = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i
-  if (j !== undefined) seekTo(Number(j))
+seek.oninput = () => {
+  const at = Number(seek.value)
+  seekTo(position(song.notes, at), true, at)
 }
-seek.oninput = () => seekTo(Math.max(0, atBeat(Number(seek.value))))
 function setFollow(on: boolean) {
   if (on) pause()
   follow = on
   toggle('follow', follow)
-  update()
+  update(true)
 }
 $('#follow').onclick = () => {
   setFollow(!follow)
   if (follow) toast('跟随亮起的琴键，弹对后自动前进')
 }
-function setSong(i: number) {
+function choose(piece: Piece) {
   pause()
-  songIndex = (i + songs.length) % songs.length
-  song = songs[songIndex]
-  save('song', songIndex)
-  index = beat = 0
+  song = piece
+  songIndex = songs.indexOf(piece)
+  if (songIndex >= 0) save('songTitle', piece.title)
+  index = time = 0
   renderScore()
 }
-$('#prev').onclick = () => setSong(songIndex - 1)
-$('#next').onclick = () => setSong(songIndex + 1)
+function skip(step: number) {
+  const list = song.created ? works : songs
+  choose(list[(list.indexOf(song) + step + list.length) % list.length])
+}
+$('#prev').onclick = () => skip(-1)
+$('#next').onclick = () => skip(1)
 $('#speed').onchange = () => {
   const resume = playing
   pause()
   rate = Number($input('speed').value)
   $('#speed').blur()
-  $('#total').textContent = clock(song.beats * duration())
+  $('#total').textContent = clock(song.length / 1000 / rate)
   update()
   if (resume) play()
 }
@@ -395,66 +472,75 @@ $('#loop').onclick = () => {
   loop = !loop
   $('#loop').setAttribute('aria-pressed', String(loop))
 }
-const demo = new Map<string, number>()
+const demo = new Set<number>()
 function pause() {
   if (!playing) return
-  beat = song.notes[index].beat
   playing = false
   cancelAnimationFrame(frame)
-  demo.forEach((_, id) => piano.stop(id, true))
+  for (const i of demo) {
+    piano.stop('demo' + i, true)
+    held.delete('demo' + i)
+  }
   demo.clear()
-  if (held.delete('demo')) highlight()
+  highlight()
   $('#play').innerHTML = icon(Play, 23)
   $('#play').setAttribute('aria-label', ($('#play').title = '播放示范'))
 }
 function play() {
   if (follow) setFollow(false)
   piano.unlock()
+  if (time >= song.length) seekTo(0)
   playing = true
   $('#play').innerHTML = icon(Pause, 22)
   $('#play').setAttribute('aria-label', ($('#play').title = '暂停'))
-  next = index
-  start = piano.now - beat * duration()
+  // Reconstruct voices held across a seek, including the tail of the pedal.
+  next = 0
+  start = piano.now - time / (1000 * rate)
+  strip.show(index, true)
   run()
 }
 function run() {
-  beat = Math.max(0, (piano.now - start) / duration())
-  if (beat >= song.beats) {
+  time = Math.max(0, (piano.now - start) * 1000 * rate)
+  if (time >= song.length) {
     pause()
-    seekTo(0)
+    seekTo(0, false)
     if (loop) play()
     return
   }
-  while (next < song.notes.length && song.notes[next].beat <= beat + 0.1 / duration()) {
-    const event = song.notes[next],
-      end = event.beat + event.duration
-    if (end > beat) {
-      const id = 'demo' + next
-      piano.play(id, event.pitch, Math.max(piano.now, start + event.beat * duration()))
-      demo.set(id, end - 0.12)
+  const notes = song.notes
+  while (next < notes.length && notes[next].at <= time + 90 * rate) {
+    const n = notes[next],
+      end = n.ringUntil ?? n.off
+    if (end > time) {
+      piano.play(
+        'demo' + next,
+        n.pitch,
+        Math.max(piano.now, start + n.at / (1000 * rate)),
+        start + end / (1000 * rate),
+        n.velocity,
+      )
+      demo.add(next)
     }
     next++
   }
-  demo.forEach((end, id) => {
-    if (end <= beat) {
-      piano.stop(id, false, true)
-      demo.delete(id)
-    }
-  })
-  const i = atBeat(beat)
-  const n = demo.has('demo' + i) ? song.notes[i].pitch : undefined
-  if (n !== held.get('demo')) {
-    if (n) held.set('demo', n)
-    else held.delete('demo')
-    highlight()
+  let changed = false
+  for (const j of demo) {
+    const n = notes[j],
+      id = 'demo' + j
+    if (n.at <= time && time < n.off) {
+      if (!held.has(id)) {
+        held.set(id, n.pitch)
+        changed = true
+      }
+    } else if (held.delete(id)) changed = true
+    if ((n.ringUntil ?? n.off) <= time) demo.delete(j)
   }
+  if (changed) highlight()
+  const i = position(notes, time)
   if (i !== index) {
     index = i
     update()
-  }
-  seek.value = String(beat)
-  progress(seek)
-  $('#elapsed').textContent = clock(beat * duration())
+  } else showTime()
   frame = requestAnimationFrame(run)
 }
 $('#play').onclick = () => (playing ? pause() : play())
@@ -469,7 +555,7 @@ function modal(title: string, content: string, wide = false) {
   pause()
   clearHands()
   dialog.className = wide ? 'wide' : ''
-  dialog.innerHTML = `<div class="modalTitle"><h2>${title}</h2>${btn('close', '关闭', X)}</div><div class="content">${content}</div>`
+  dialog.innerHTML = `<div class="modalTitle"><h2>${escapeText(title)}</h2>${btn('close', '关闭', X)}</div><div class="content">${content}</div>`
   $('#close').onclick = () => dialog.close()
   dialog.showModal()
 }
@@ -491,7 +577,7 @@ $('#library').onclick = () => {
   modal(
     '曲库',
     `<label class="search">${icon(Search)}<input id="search" placeholder="搜索曲名或作曲家" /></label>
- <p>经典旋律 · 简易版</p><div id="list"></div>`,
+ <p>钢琴曲 · ${songs.length} 首</p><div id="list"></div>`,
   )
   function filter() {
     const q = $input('search').value.trim().toLowerCase()
@@ -499,7 +585,7 @@ $('#library').onclick = () => {
       songs
         .map((s, i) =>
           (s.title + s.author).toLowerCase().includes(q)
-            ? `<button data-song="${i}" class="song ${song === s ? 'selected' : ''}"><span>${i === songIndex ? icon(AudioLines) : String(i + 1).padStart(2, '0')}</span><div>${s.title}<small>${s.author}</small></div><small>${clock((s.beats * 60) / s.bpm)}</small></button>`
+            ? `<button data-song="${i}" class="song ${song === s ? 'selected' : ''}"><span>${i === songIndex ? icon(AudioLines) : String(i + 1).padStart(2, '0')}</span><div>${s.title}<small>${s.author} · ${s.kind}</small></div><small>${clock(s.length / 1000)}</small></button>`
             : '',
         )
         .join('') || '<p>没有匹配的曲目</p>'
@@ -509,7 +595,7 @@ $('#library').onclick = () => {
   $('#list').onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-song]')
     if (b) {
-      setSong(Number(b.dataset.song))
+      choose(songs[Number(b.dataset.song)])
       dialog.close()
     }
   }
@@ -541,13 +627,41 @@ async function copyScore() {
   else toast('已复制按键序列')
 }
 function showScore() {
+  const size = 120
+  const pages = Math.ceil(song.notes.length / size)
+  let page = Math.floor(index / size)
   modal(
     song.title,
-    `<p>按键谱 · 点击任意音符跳转练习</p><div id="sheet">${track.innerHTML}</div>
+    `<div class="sheetHeader"><p>按键谱 · 点击音符跳转，悬停查看时间</p><div class="grow"></div>${pages > 1 ? '<button id="backPage">上一页</button><span id="pageNum"></span><button id="nextPage">下一页</button>' : ''}</div><div id="sheet"></div>
  <p>文本序列 · Shift+ 表示组合键，Space 表示空格</p>
  <textarea readonly id="sequence">${textScore()}</textarea><footer><button class="primary" id="copyAll">${icon(Copy, 16)}复制序列</button></footer>`,
     true,
   )
+  function showPage() {
+    const start = page * size
+    $('#sheet').innerHTML = song.notes
+      .slice(start, start + size)
+      .map((n, i) => tile(n.pitch, start + i))
+      .join('')
+    $('#sheet').scrollTop = 0
+    $('#sheet [data-i="' + index + '"]')?.classList.add('current')
+    if (pages > 1) {
+      $('#pageNum').textContent = page + 1 + ' / ' + pages
+      $<HTMLButtonElement>('#backPage').disabled = page === 0
+      $<HTMLButtonElement>('#nextPage').disabled = page === pages - 1
+    }
+  }
+  if (pages > 1) {
+    $('#backPage').onclick = () => {
+      page--
+      showPage()
+    }
+    $('#nextPage').onclick = () => {
+      page++
+      showPage()
+    }
+  }
+  showPage()
   $('#copyAll').onclick = copyScore
   $('#sheet').onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')
@@ -639,9 +753,23 @@ function openMapping(pitch: number) {
   $('#cancel').onclick = () => dialog.close()
   draw()
 }
-let bpm = 96,
+const tempo = $input('tempo')
+let bpm = Number(read('bpm')) || 96,
   timer = 0,
   clickTime = 0
+function setTempo(n: number) {
+  bpm = Math.min(220, Math.max(40, Math.round(n) || 96))
+  tempo.value = String(bpm)
+  save('bpm', bpm)
+  if (timer) clickTime = piano.now + 60 / bpm
+}
+setTempo(bpm)
+tempo.onchange = () => setTempo(+tempo.value)
+tempo.onkeydown = (e) => {
+  if (e.key === 'Enter') tempo.blur()
+}
+$('#slower').onclick = () => setTempo(bpm - 1)
+$('#faster').onclick = () => setTempo(bpm + 1)
 function stopMet() {
   clearInterval(timer)
   timer = 0
@@ -652,31 +780,163 @@ $('#met').onclick = () => {
     stopMet()
     return
   }
-  modal(
-    '节拍器',
-    `<h3 id="bpm">${bpm} BPM</h3><input id="tempo" aria-label="节拍速度" type="range" min="40" max="220" value="${bpm}"><footer><button class="primary" id="startMet">开启节拍器</button></footer>`,
-  )
-  const tempo = $input('tempo')
-  progress(tempo)
-  tempo.oninput = () => {
-    bpm = Number(tempo.value)
-    $('#bpm').textContent = bpm + ' BPM'
-    progress(tempo)
-  }
-  $('#startMet').onclick = () => {
-    dialog.close()
-    piano.unlock()
-    clickTime = piano.now
-    $('#met').setAttribute('aria-pressed', 'true')
-    timer = window.setInterval(() => {
-      if (clickTime < piano.now - 0.2) clickTime = piano.now
-      if (clickTime < piano.now + 0.1) {
-        piano.tick(Math.max(clickTime, piano.now))
-        clickTime += 60 / bpm
-      }
-    }, 25)
+  piano.unlock()
+  clickTime = piano.now
+  $('#met').setAttribute('aria-pressed', 'true')
+  timer = window.setInterval(() => {
+    if (clickTime < piano.now - 0.2) clickTime = piano.now
+    if (clickTime < piano.now + 0.085) {
+      piano.tick(Math.max(clickTime, piano.now))
+      clickTime += 60 / bpm
+    }
+  }, 25)
+}
+$('#met').title = '节拍器 · Ctrl+M'
+$('#sustain').title = '延音 · Ctrl+J'
+
+function loadWorks(): Piece[] {
+  try {
+    const list = JSON.parse(read('works') ?? '[]')
+    if (Array.isArray(list))
+      return list.filter(
+        (w) =>
+          w?.created && typeof w.title === 'string' && Array.isArray(w.notes) && w.notes.length > 0,
+      )
+  } catch {}
+  return []
+}
+let works = loadWorks()
+function persist(items: Piece[]) {
+  works = items
+  try {
+    save('works', items)
+    return true
+  } catch {
+    toast('本地存储空间不足，本次更改仅在当前窗口生效')
+    return false
   }
 }
+function setRecording(on: boolean) {
+  for (const id of [
+    'play',
+    'next',
+    'prev',
+    'library',
+    'works',
+    'mapping',
+    'follow',
+    'copy',
+    'full',
+    'seek',
+    'scrollScore',
+    'speed',
+    'loop',
+  ]) {
+    $input(id).disabled = on
+  }
+  document.body.classList.toggle('recording', on)
+  toggle('record', on)
+  $('#recordTitle').textContent = on ? '结束创作' : '创作模式'
+}
+function startTake() {
+  pause()
+  clearHands()
+  setFollow(false)
+  take = new Take(map, sustain)
+  setRecording(true)
+  $('h1').textContent = '自由创作'
+  $('.title span').textContent = '记录中'
+  $('#author').textContent = '弹下第一个音开始计时，按 Esc 保存'
+  strip.live()
+  $('#count').textContent = '0 个音'
+  const refresh = () => {
+    if (take) $('#recordTime').textContent = clock(take.elapsed(performance.now()) / 1000)
+  }
+  refresh()
+  ticker = window.setInterval(refresh, 150)
+}
+function finishTake() {
+  if (!take) return
+  const piece = take.finish(performance.now())
+  take = undefined
+  clearInterval(ticker)
+  setRecording(false)
+  clearHands()
+  if (piece) {
+    const stored = persist([piece, ...works])
+    choose(piece)
+    if (stored) toast('已保存到「创作」')
+  } else {
+    renderScore()
+    toast('没有弹奏，未生成记录')
+  }
+}
+$('#record').onclick = () => (take ? finishTake() : startTake())
+window.addEventListener('pagehide', finishTake)
+function escapeText(text: string) {
+  const node = document.createElement('span')
+  node.textContent = text
+  return node.innerHTML
+}
+function showWorks() {
+  modal('创作', `<p>保存在这台设备上 · 点击作品即可回放</p><div id="myList"></div>`)
+  const list = $('#myList')
+  if (!works.length) {
+    list.innerHTML =
+      '<p class="empty">还没有作品。开启创作模式，弹奏后按 Esc 保存。</p><footer><button id="begin" class="primary">开始创作</button></footer>'
+    $('#begin').onclick = () => {
+      dialog.close()
+      startTake()
+    }
+  }
+  works.forEach((w) => {
+    const row = document.createElement('div')
+    row.className = 'work'
+    row.innerHTML = `<button class="song ${song === w ? 'selected' : ''}"><span>${icon(Play, 17)}</span><div>${escapeText(w.title)}<small>${new Date(w.created!).toLocaleString()} · ${w.notes.length} 个音 · ${clock(w.length / 1000)}</small></div></button>
+   <button title="重命名" aria-label="重命名">${icon(Pencil, 16)}</button><button title="删除" aria-label="删除">${icon(Trash2, 16)}</button>`
+    list.append(row)
+    const [open, rename, remove] = row.querySelectorAll('button')
+    open.onclick = () => {
+      dialog.close()
+      choose(w)
+      play()
+    }
+    rename.onclick = () => {
+      row.innerHTML =
+        '<input aria-label="作品名称" maxlength="50"><button>取消</button><button class="primary">保存</button>'
+      const field = row.querySelector('input')!
+      field.value = w.title
+      field.select()
+      const [cancel, apply] = row.querySelectorAll('button')
+      cancel.onclick = showWorks
+      apply.onclick = () => {
+        if (!field.value.trim()) {
+          field.focus()
+          return
+        }
+        w.title = field.value.trim()
+        persist(works)
+        if (song === w) renderScore()
+        showWorks()
+      }
+      field.onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.isComposing) apply.click()
+      }
+    }
+    remove.onclick = () => {
+      row.innerHTML =
+        '<div class="grow">确定删除这首作品？</div><button>取消</button><button class="primary danger">确认删除</button>'
+      const [cancel, apply] = row.querySelectorAll('button')
+      cancel.onclick = showWorks
+      apply.onclick = () => {
+        persist(works.filter((item) => item !== w))
+        if (song === w) choose(songs[0])
+        showWorks()
+      }
+    }
+  })
+}
+$('#works').onclick = showWorks
 $('#help').onclick = () =>
   modal(
     '演奏指南',
@@ -685,6 +945,9 @@ $('#help').onclick = () =>
 <p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。开启延音后，松开琴键仍会自然延续。</p>
 <h3>${icon(Lightbulb)} 练习曲目</h3>
 <p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
+<h3>${icon(NotebookPen)} 创作与快捷键</h3>
+<p>打开创作模式，从第一音开始记录，Esc 或关闭开关自动保存。Ctrl+J 切换延音，Ctrl+M 切换节拍器。拖动谱下滑条浏览，播放时松开 3 秒后恢复跟随，暂停时可直接定位。</p>
 <h3>${icon(SlidersHorizontal)} 声音</h3>
-<p>三种音色基于同一套 Yamaha C5 录音调音。采样来自 Alexander Holm 的 Salamander Grand Piano V2，由 Tone.js 分发，采用 CC BY 3.0 许可。若听到合成音，请检查系统的 MP3 解码支持。</p>`,
+<p>三种音色基于同一套 Yamaha C5 录音调音。采样来自 Alexander Holm 的 Salamander Grand Piano V2，由 Tone.js 分发，采用 CC BY 3.0 许可。若听到合成音，请检查系统的 MP3 解码支持。</p>
+<p>《月光奏鸣曲》三个乐章的按键时间表由 Stewart Holmes 编订的 Mutopia #276 转换并调整速度与力度，按 CC BY-SA 2.5 共享。https://creativecommons.org/licenses/by-sa/2.5/</p>`,
   )

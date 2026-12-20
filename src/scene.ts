@@ -2,6 +2,7 @@
 export function landscape(canvas: HTMLCanvasElement) {
   const c = canvas.getContext('2d')!
   function paint() {
+    const dark = document.documentElement.classList.contains('dark')
     let seed = 1293
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     const w = canvas.clientWidth,
@@ -39,12 +40,18 @@ export function landscape(canvas: HTMLCanvasElement) {
     }
     const lake = H * 0.63,
       sun = lake - 61
-    c.fillStyle = gradient(0, lake, ['#a99ee4', '#e2c5ef', '#ffded2', '#ffefcf'])
+    c.fillStyle = gradient(
+      0,
+      lake,
+      dark
+        ? ['#131b44', '#3b4382', '#8379c3', '#f5bfd8']
+        : ['#a99ee4', '#e2c5ef', '#ffded2', '#ffefcf'],
+    )
     c.fillRect(0, 0, width, H)
     const glow = c.createRadialGradient(X, sun, 15, X, sun, 226)
-    glow.addColorStop(0, '#ffeec3')
-    glow.addColorStop(0.36, '#ffd7b2a6')
-    glow.addColorStop(1, '#ffcba100')
+    glow.addColorStop(0, dark ? '#deedff' : '#ffeec3')
+    glow.addColorStop(0.36, dark ? '#babbfd4a' : '#ffd7b2a6')
+    glow.addColorStop(1, dark ? '#dcc5ff00' : '#ffcba100')
     c.fillStyle = glow
     c.fillRect(0, 0, width, lake)
     for (let i = 0; i < 90; i++) {
@@ -57,7 +64,11 @@ export function landscape(canvas: HTMLCanvasElement) {
     }
     disk(X, sun, 29, '#fffbea')
     for (let i = 0; i < 110; i++) disk(rnd() * width, rnd() * lake, 0.4 + rnd() * 0.85, '#fffeefbc')
-    c.fillStyle = gradient(lake, H, ['#ffdbca', '#d4b5e0', '#9385d1'])
+    c.fillStyle = gradient(
+      lake,
+      H,
+      dark ? ['#b794d6', '#5d5aa0', '#202450'] : ['#ffdbca', '#d4b5e0', '#9385d1'],
+    )
     c.fillRect(0, lake, width, H)
     for (let i = 0; i < 710; i++) {
       const y = lake + rnd() * (H - lake)
@@ -73,7 +84,9 @@ export function landscape(canvas: HTMLCanvasElement) {
         path(`M${x} ${Y}l${-r} ${s * 0.14}l${r} ${-s * 0.04}l${r * 0.86} ${s * 0.06}Z`, color)
       }
     }
-    const layers = ['#e3b7ce', '#c39fca', '#a78ac1', '#846fba', '#6055a3', '#413674']
+    const layers = dark
+      ? ['#9380bf', '#756bb0', '#59599c', '#404680', '#2d346d', '#19234f']
+      : ['#e3b7ce', '#c39fca', '#a78ac1', '#846fba', '#6055a3', '#413674']
     layers.forEach((color, j) => {
       for (const side of [-1, 1]) {
         let y = lake - 19 + j * 8,
@@ -107,7 +120,7 @@ export function landscape(canvas: HTMLCanvasElement) {
       path('M-10 -4Q-3 -4 0 0Q4 -6 12 -6Q3 -4 0 3Q-4 -2 -10 -4', '#594878')
       c.restore()
     }
-    const ink = '#28234a'
+    const ink = dark ? '#0d112c' : '#28234a'
     const px = X + width * 0.125,
       py = H * 0.824
     c.fillStyle = ink
@@ -152,13 +165,14 @@ export function landscape(canvas: HTMLCanvasElement) {
       line(x, y, x + rnd() * 8 - 4, y - rnd() * 12, ink, 1)
     }
     const veil = c.createLinearGradient(0, 0, width * 0.72, 0)
-    veil.addColorStop(0, '#ece8ff')
-    veil.addColorStop(0.35, '#ebe6fffa')
-    veil.addColorStop(0.57, '#e9e2ffdf')
-    veil.addColorStop(0.85, '#e5daff31')
-    veil.addColorStop(1, '#ede6ff00')
+    veil.addColorStop(0, dark ? '#1e203e' : '#ece8ff')
+    veil.addColorStop(0.35, dark ? '#212443fa' : '#ebe6fffa')
+    veil.addColorStop(0.57, dark ? '#262953ed' : '#e9e2ffdf')
+    veil.addColorStop(0.85, dark ? '#282a5933' : '#e5daff31')
+    veil.addColorStop(1, dark ? '#37306700' : '#ede6ff00')
     c.fillStyle = veil
     c.fillRect(0, 0, width, H)
   }
   new ResizeObserver(paint).observe(canvas)
+  return paint
 }

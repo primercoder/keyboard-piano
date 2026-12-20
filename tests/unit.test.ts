@@ -72,18 +72,47 @@ test('releasing a shared binding removes Shift from corresponding high note', ()
   expect(valid([''])).toBe(false)
   expect(() => rebind(map, 70, '&')).toThrow()
 })
-test('all scores have valid cumulative timings and playable notes', () => {
+test('all scores have ordered timestamps and playable notes', () => {
   expect(songs.length).toBeGreaterThanOrEqual(8)
   for (const song of songs) {
-    let beat = 0
+    let at = 0
     for (const n of song.notes) {
-      expect(n.beat).toBe(beat)
-      expect(n.duration).toBeGreaterThan(0)
+      expect(n.at).toBeGreaterThanOrEqual(at)
+      expect(n.off).toBeGreaterThan(n.at)
       expect(pitches).toContain(n.pitch)
-      beat += n.duration
+      at = n.at
     }
-    expect(song.beats).toBe(beat)
+    expect(song.length).toBeGreaterThan(at)
   }
   expect(parse('A0 C4:0.25 D#5 C8').map((n) => n.pitch)).toEqual([21, 60, 75, 108])
   expect(() => parse('H4')).toThrow()
+})
+
+import { Take, position } from '../src/performance'
+test('a take retains press/release times, pedal, overlap and the final rest without audio', () => {
+  const t = new Take(defaults(), false)
+  expect(t.finish(120)).toBeUndefined()
+  t.down('e', 76, 500, true)
+  t.down('e', 76, 515, true)
+  t.down('mouse', 60, 560)
+  t.sustain(true, 610)
+  t.up('e', 700)
+  t.sustain(false, 900)
+  t.up('mouse', 950)
+  const song = t.finish(1130)!
+  expect(song.length).toBe(630)
+  expect(song.notes).toEqual([
+    { pitch: 76, key: 'e', shift: true, at: 0, off: 200, ringUntil: 400 },
+    { pitch: 60, key: 'c', shift: false, at: 60, off: 450 },
+  ])
+  expect(position(song.notes, 59)).toBe(0)
+  expect(position(song.notes, 60)).toBe(1)
+})
+test('full movements have polyphony and substantial length', () => {
+  const movements = songs.filter((s) => s.kind === '完整乐章')
+  expect(movements).toHaveLength(3)
+  for (const s of movements) {
+    expect(s.length).toBeGreaterThan(110000)
+    expect(s.notes.some((n, i) => s.notes[i + 1]?.at === n.at)).toBe(true)
+  }
 })
