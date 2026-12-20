@@ -201,3 +201,50 @@ test('paused drag seeks, playback permits browsing then smoothly resumes trackin
   await page.mouse.wheel(0, -450)
   await expect.poll(value).toBeLessThan(initial + 100)
 })
+
+test('pitch hints persist independently of key mapping labels and stay aligned on resize', async ({
+  page,
+}) => {
+  const hints = page.getByRole('switch', { name: '音名提示' })
+  await expect(page.locator('.pitch:visible')).toHaveCount(0)
+  await hints.click()
+  await expect(page.locator('.pitch:visible')).toHaveCount(88)
+  await expect(page.locator('#n60 .pitch')).toHaveText('C4')
+  await expect(page.locator('#n61 .pitch')).toHaveText('C♯4')
+  await page.click('#labels')
+  await page.reload()
+  await expect(hints).toHaveAttribute('aria-checked', 'true')
+  await expect(page.locator('#n60 span')).not.toBeVisible()
+  await expect(page.locator('.pitch:visible')).toHaveCount(88)
+  await page.click('#labels')
+  for (const [width, height] of [
+    [1360, 860],
+    [920, 650],
+    [1280, 720],
+    [1920, 1080],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect(page.locator('#record')).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.legend')).toBeInViewport({ ratio: 1 })
+    const clipped = await page.locator('.pitch').evaluateAll((els) =>
+      els
+        .filter((el) => {
+          const p = el.getBoundingClientRect(),
+            key = el.parentElement!.getBoundingClientRect()
+          const legend = el.nextElementSibling!.getBoundingClientRect()
+          const frame = document.querySelector('.case')!.getBoundingClientRect()
+          return (
+            p.left < key.left - 1 ||
+            p.right > key.right + 1 ||
+            p.top < frame.top ||
+            p.bottom >= legend.top
+          )
+        })
+        .map((el) => el.textContent),
+    )
+    expect(clipped).toEqual([])
+  }
+  await hints.click()
+  await expect(page.locator('.pitch:visible')).toHaveCount(0)
+  await expect(page.locator('#n60 span')).toBeVisible()
+})

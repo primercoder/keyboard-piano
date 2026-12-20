@@ -424,3 +424,81 @@ h1 {
   background: #5c2f47;
   color: #ffbcce;
 }
+
+/* White notes line up in the rail above the felt. Sharps sit on the raised black keys. */
+.pitch {
+  display: none;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  font:
+    500 clamp(10px, 0.84vw, 14px)/1.1 Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.case.with-pitches {
+  --rail-height: clamp(24px, 3.25vh, 36px);
+  padding-top: var(--rail-height);
+}
+.with-pitches .pitch {
+  display: block;
+}
+.with-pitches .white .pitch {
+  top: calc(-0.5 * var(--rail-height) - 4px);
+  transform: translate(-50%, -50%);
+  color: #f5f5fc;
+}
+.with-pitches .black .pitch {
+  top: 10px;
+  color: #e0d8ff;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: -0.08em;
+  font-size: clamp(9px, 0.8vw, 13px);
+}
+.with-pitches .key small {
+  display: none;
+}
+.with-pitches .white:is(.target, .down) .pitch {
+  color: #ccafff;
+  font-weight: 700;
+}
+.with-pitches .black:is(.target, .down) .pitch {
+  color: #fff;
+}
+.with-pitches .white.down .pitch {
+  top: calc(-0.5 * var(--rail-height) - 4px - 0.8vh);
+}
+@media (max-width: 1050px) {
+  .sound {
+    gap: 10px;
+    font-size: 13px;
+  }
+  .sound .rule {
+    display: none;
+  }
+  .sound #played {
+    max-width: 6vw;
+  }
+}
+@media (max-width: 960px) {
+  .sound .bpm small {
+    display: none;
+  }
+  .sound .bpm {
+    gap: 0;
+  }
+}
+@media (max-width: 865px) {
+  .sound > svg,
+  .sound button > svg {
+    display: none;
+  }
+  .sound .bpm button > svg {
+    display: block;
+  }
+  .sound .select {
+    margin-left: 0;
+  }
+}

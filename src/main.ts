@@ -139,6 +139,7 @@ ${switcher('sustain', '延音', AudioLines)}
 <div class="bpm">${btn('slower', '减慢', Minus)}<input id="tempo" type="number" aria-label="节拍速度" min="40" max="220"><small>BPM</small>${btn('faster', '加快', Plus)}</div></div>
 <div class="grow"></div>
 <div id="played"></div>
+${switcher('pitchHints', '音名提示')}
 ${switcher('labels', '键位标注')}<span class="rule"></span>
 <button role="switch" aria-checked="false" id="record"><b></b><span id="recordTitle">创作模式</span><i></i></button>
 </div>
@@ -210,11 +211,14 @@ preset.onchange = () => {
   preset.blur()
 }
 let sustain = read('sustain') === 'true',
-  labels = read('labels') !== 'false'
+  labels = read('labels') !== 'false',
+  pitchHints = read('pitchHints') === 'true'
 function switches() {
   toggle('sustain', sustain)
   piano.sustain = sustain
   toggle('labels', labels)
+  toggle('pitchHints', pitchHints)
+  $('.case').classList.toggle('with-pitches', pitchHints)
   $('#bed').classList.toggle('plain', !labels)
 }
 switches()
@@ -222,6 +226,11 @@ $('#sustain').onclick = () => {
   sustain = !sustain
   take?.sustain(sustain, performance.now())
   save('sustain', sustain)
+  switches()
+}
+$('#pitchHints').onclick = () => {
+  pitchHints = !pitchHints
+  save('pitchHints', pitchHints)
   switches()
 }
 $('#labels').onclick = () => {
@@ -241,6 +250,7 @@ function renderKeys() {
       const b = binding(map, n)
       const label = (b.shift ? 'Shift + ' : '') + pad(b.key)
       return `<button tabindex="-1" id="n${n}" data-note="${n}" title="${noteName(n)} · ${label}" aria-label="${noteName(n)} ${label}" class="key ${black ? 'black' : 'white'} ${isHigh(n) ? 'treble' : 'bass'}" style="left:${(pos / 52) * 100}%">
+   <em aria-hidden="true" class="pitch">${noteName(n)}</em>
    <span>${b.shift ? arrow : ''}${pad(b.key)}</span>${n % 12 === 0 ? `<small>${noteName(n)}</small>` : ''}</button>`
     })
     .join('')
@@ -943,6 +953,7 @@ $('#help').onclick = () =>
     `<h3>${icon(Keyboard)} 键盘演奏</h3>
 <p>按美式键盘上的对应位置演奏，字母无需区分大小写。␣ 表示空格。标有 ⇧ 的琴键需要按住 Shift，其他键直接按即可。也可以用鼠标或触屏滑奏。</p>
 <p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。开启延音后，松开琴键仍会自然延续。</p>
+<p>开启「音名提示」可在琴键顶部查看音名和八度，例如中央 C 是 C4。♯ 代表升半音。「键位标注」可单独开关。</p>
 <h3>${icon(Lightbulb)} 练习曲目</h3>
 <p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
 <h3>${icon(NotebookPen)} 创作与快捷键</h3>
