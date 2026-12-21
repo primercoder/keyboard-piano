@@ -47,7 +47,7 @@ import {
   keys,
   rows,
   resolve,
-  valid,
+  migrateMapping,
   rebind,
   defaults,
   noteName,
@@ -70,7 +70,7 @@ const icon = (name: IconNode, size = 19) =>
   createElement(name, { width: size, height: size, 'stroke-width': 1.85, 'aria-hidden': 'true' })
     .outerHTML
 const arrow = icon(ArrowBigUp, 15)
-const pad = (k: string) => (k === ' ' ? '␣' : k.toUpperCase())
+const pad = (k: string) => k.toUpperCase()
 const btn = (id: string, label: string, svg: IconNode, extra = '') =>
   `<button id="${id}" title="${label}" aria-label="${label}">${icon(svg)}${extra}</button>`
 const switcher = (id: string, label: string, svg?: IconNode) =>
@@ -80,7 +80,11 @@ const save = (k: string, v: unknown) => localStorage.setItem('pianora.' + k, JSO
 function initial() {
   try {
     const m = JSON.parse(read('mapping') ?? 'null')
-    if (valid(m)) return m
+    const restored = migrateMapping(m)
+    if (restored) {
+      if (m.includes(' ')) save('mapping', restored)
+      return restored
+    }
   } catch {}
   return defaults()
 }
@@ -148,7 +152,7 @@ ${btn('copy', '复制按键序列', Copy)}${btn('full', '查看完整曲谱', Ma
 <div class="tools sound">
 ${icon(PianoIcon, 21)}<label class="select"><select aria-label="钢琴音色" id="preset"><option>三角钢琴</option><option>柔和钢琴</option><option>明亮钢琴</option></select>${icon(ChevronDown, 16)}</label>
 <span class="rule"></span>
-${switcher('sustain', '延音', AudioLines)}
+<button id="sustain" aria-pressed="false" title="按住 Ctrl 或此按钮延音，松开即释放">${icon(AudioLines)}延音踏板</button>
 <div class="metro">${btn('met', '节拍器', Metronome, '节拍器')}
 <div class="bpm">${btn('slower', '减慢', Minus)}<input id="tempo" type="number" aria-label="节拍速度" min="40" max="220"><small>BPM</small>${btn('faster', '加快', Plus)}</div></div>
 <div class="grow"></div>
@@ -161,7 +165,10 @@ ${switcher('labels', '键位标注')}<span class="rule"></span>
 <div class="legend">
 <span id="low"><b></b>低音区 A0–E4</span><span id="high"><b></b>高音区 F4–C8</span>
 <span class="rule"></span>
-<span>${arrow} 需按住 <kbd>Shift</kbd></span><span><strong>␣</strong> 空格键</span>
+<span id="shiftHint"><kbd>Shift</kbd>切换高音</span>
+<span id="pedalHint"><kbd>Ctrl</kbd>按住延音</span>
+<span id="metHint"><kbd>空格</kbd>节拍器</span>
+<span title="↑ → 加快，↓ ← 减慢"><kbd>←</kbd><kbd>→</kbd>调节拍速</span>
 <div class="grow"></div><span>${icon(MousePointerClick, 16)} 点击演奏 · 右键修改键位</span>
 </div>
 </section>
@@ -224,24 +231,38 @@ preset.onchange = () => {
   save('tone', preset.selectedIndex)
   preset.blur()
 }
-let sustain = read('sustain') === 'true',
-  labels = read('labels') !== 'false',
+const pedal = $('#sustain')
+const pedalSources = new Set<string>()
+function setPedal(source: string, pressed: boolean) {
+  const wasDown = pedalSources.size > 0
+  if (pressed) pedalSources.add(source)
+  else pedalSources.delete(source)
+  const down = pedalSources.size > 0
+  if (down === wasDown) return
+  piano.sustain = down
+  take?.sustain(down, performance.now())
+  pedal.setAttribute('aria-pressed', String(down))
+  $('#pedalHint').classList.toggle('engaged', down)
+}
+pedal.onpointerdown = (e) => {
+  if (e.button !== 0) return
+  e.preventDefault()
+  pedal.setPointerCapture(e.pointerId)
+  setPedal(pointerId(e), true)
+}
+pedal.onlostpointercapture =
+  pedal.onpointerup =
+  pedal.onpointercancel =
+    (e) => setPedal(pointerId(e), false)
+let labels = read('labels') !== 'false',
   pitchHints = read('pitchHints') === 'true'
 function switches() {
-  toggle('sustain', sustain)
-  piano.sustain = sustain
   toggle('labels', labels)
   toggle('pitchHints', pitchHints)
   $('.case').classList.toggle('with-pitches', pitchHints)
   $('#bed').classList.toggle('plain', !labels)
 }
 switches()
-$('#sustain').onclick = () => {
-  sustain = !sustain
-  take?.sustain(sustain, performance.now())
-  save('sustain', sustain)
-  switches()
-}
 $('#pitchHints').onclick = () => {
   pitchHints = !pitchHints
   save('pitchHints', pitchHints)
@@ -345,6 +366,7 @@ bed.oncontextmenu = (e) => {
 const shifts = new Set<string>()
 function shiftState(on: boolean) {
   $('#high').classList.toggle('shift', on)
+  $('#shiftHint').classList.toggle('engaged', on)
   bed.classList.toggle('shift', on)
 }
 let editKey: ((key: string) => void) | undefined
@@ -354,26 +376,47 @@ window.addEventListener('keydown', (e) => {
     finishTake()
     return
   }
-  if (!dialog.open && !e.metaKey && !e.altKey && e.ctrlKey && ['KeyJ', 'KeyM'].includes(e.code)) {
-    e.preventDefault()
-    if (!e.repeat) $(e.code === 'KeyJ' ? '#sustain' : '#met').click()
-    return
-  }
-  if (e.target === tempo && e.key === 'Escape') tempo.blur()
-  if (e.target === tempo && e.code.startsWith('Key')) tempo.blur()
-  if (
-    e.metaKey ||
-    e.ctrlKey ||
-    e.altKey ||
-    (e.target === tempo && document.activeElement === tempo)
-  )
-    return
+  if (e.metaKey || e.altKey || e.isComposing) return
   const k = fromCode(e.code)
   if (dialog.open) {
-    if (editKey && k) {
-      e.preventDefault()
-      if (!e.repeat) editKey(k)
+    if (editKey && !e.ctrlKey) {
+      if (e.code === 'Space') {
+        e.preventDefault()
+        $('#hint').textContent = '空格用于启停节拍器，请选择其他键位。'
+      } else if (k) {
+        e.preventDefault()
+        if (!e.repeat) editKey(k)
+      }
     }
+    return
+  }
+  if (e.target === tempo && document.activeElement === tempo) {
+    if (e.code === 'Space' || e.key === 'Escape' || (!e.ctrlKey && e.code.startsWith('Key')))
+      tempo.blur()
+    else return
+  }
+  if (
+    e.code === 'ControlLeft' ||
+    e.code === 'ControlRight' ||
+    (e.code === 'Enter' && e.target === pedal)
+  ) {
+    e.preventDefault()
+    if (!e.repeat) setPedal(e.code, true)
+    return
+  }
+  if (e.code === 'Space') {
+    e.preventDefault()
+    if (!e.repeat) toggleMet()
+    return
+  }
+  if (
+    e.code === 'ArrowUp' ||
+    e.code === 'ArrowRight' ||
+    e.code === 'ArrowDown' ||
+    e.code === 'ArrowLeft'
+  ) {
+    e.preventDefault()
+    setTempo(bpm + (e.code === 'ArrowUp' || e.code === 'ArrowRight' ? 1 : -1))
     return
   }
   if (e.code.startsWith('Shift')) {
@@ -382,22 +425,27 @@ window.addEventListener('keydown', (e) => {
   }
   if (!k) return
   e.preventDefault()
-  const pitch = resolve(map, k, e.shiftKey)
-  if (!e.repeat && pitch !== undefined) press(e.code, pitch, e.shiftKey)
+  const high = shifts.size > 0 || e.shiftKey
+  const pitch = resolve(map, k, high)
+  if (!e.repeat && pitch !== undefined) press(e.code, pitch, high)
 })
 window.addEventListener('keyup', (e) => {
+  if (pedalSources.has(e.code)) setPedal(e.code, false)
   if (e.code.startsWith('Shift')) {
     shifts.delete(e.code)
     shiftState(shifts.size > 0)
   }
   release(e.code)
 })
-function clearHands() {
+function clearHands(resetModifiers = true) {
   take?.releaseAll(performance.now())
   held.clear()
-  shifts.clear()
+  if (resetModifiers) {
+    shifts.clear()
+    shiftState(false)
+    for (const source of pedalSources) setPedal(source, false)
+  }
   highlight()
-  shiftState(false)
   piano.silence()
 }
 window.addEventListener('blur', () => {
@@ -793,7 +841,7 @@ function showScore() {
   modal(
     song.title,
     `<div class="sheetHeader"><p>按键谱 · 点击音符跳转，悬停查看时间</p><div class="grow"></div>${pages > 1 ? '<button id="backPage">上一页</button><span id="pageNum"></span><button id="nextPage">下一页</button>' : ''}</div><div id="sheet"></div>
- <p>文本序列 · Shift+ 表示组合键，Space 表示空格</p>
+ <p>文本序列 · Shift+ 表示按住 Shift 演奏高音</p>
  <textarea readonly id="sequence">${textScore()}</textarea><footer><button class="primary" id="copyAll">${icon(Copy, 16)}复制序列</button></footer>`,
     true,
   )
@@ -860,10 +908,11 @@ function openMapping(pitch: number) {
     $('#layout').innerHTML = rows
       .map(
         (row) =>
-          `<div>${[...row].map((k) => `<button class="${k === draft[pitch - 21] ? 'selected' : ''}" data-k="${keys.indexOf(k)}">${k === ' ' ? '空格' : pad(k)}</button>`).join('')}</div>`,
+          `<div>${[...row].map((k) => `<button class="${k === draft[pitch - 21] ? 'selected' : ''}" data-k="${keys.indexOf(k)}">${pad(k)}</button>`).join('')}</div>`,
       )
       .join('')
-    $('#hint').textContent = '同区内重复分配会交换键位。跨区重用时，高音需按住 Shift。'
+    $('#hint').textContent =
+      '47 个可用键位 · 同区重复会交换，跨区复用时按住 Shift 弹高音。空格留给节拍器。'
   }
   editKey = (k) => {
     const old = resolve(draft, k, isHigh(pitch))
@@ -918,10 +967,13 @@ let bpm = Number(read('bpm')) || 96,
   timer = 0,
   clickTime = 0
 function setTempo(n: number) {
+  const previousBpm = bpm
   bpm = Math.min(220, Math.max(40, Math.round(n) || 96))
   tempo.value = String(bpm)
   save('bpm', bpm)
-  if (timer) clickTime = piano.now + 60 / bpm
+  // Keep the beat phase when an arrow key repeats.
+  if (timer && clickTime > piano.now)
+    clickTime = piano.now + ((clickTime - piano.now) * previousBpm) / bpm
 }
 setTempo(bpm)
 tempo.onchange = () => setTempo(+tempo.value)
@@ -934,8 +986,9 @@ function stopMet() {
   clearInterval(timer)
   timer = 0
   $('#met').setAttribute('aria-pressed', 'false')
+  $('#metHint').classList.remove('engaged')
 }
-$('#met').onclick = () => {
+function toggleMet() {
   if (timer) {
     stopMet()
     return
@@ -943,6 +996,7 @@ $('#met').onclick = () => {
   piano.unlock()
   clickTime = piano.now
   $('#met').setAttribute('aria-pressed', 'true')
+  $('#metHint').classList.add('engaged')
   timer = window.setInterval(() => {
     if (clickTime < piano.now - 0.2) clickTime = piano.now
     if (clickTime < piano.now + 0.085) {
@@ -951,8 +1005,12 @@ $('#met').onclick = () => {
     }
   }, 25)
 }
-$('#met').title = '节拍器 · Ctrl+M'
-$('#sustain').title = '延音 · Ctrl+J'
+$('#met').onclick = toggleMet
+$('#met').setAttribute('aria-pressed', 'false')
+$('#met').setAttribute('aria-keyshortcuts', 'Space')
+$('#met').title = '空格 · 启停节拍器'
+$('#slower').title = '← 或 ↓ · 减慢 1 BPM'
+$('#faster').title = '→ 或 ↑ · 加快 1 BPM'
 
 function loadWorks(): Piece[] {
   try {
@@ -1000,9 +1058,9 @@ function setRecording(on: boolean) {
 }
 function startTake() {
   pause()
-  clearHands()
+  clearHands(false)
   setFollow(false)
-  take = new Take(map, sustain)
+  take = new Take(map, pedalSources.size > 0)
   setRecording(true)
   $('h1').textContent = '自由创作'
   $('.title span').textContent = '记录中'
@@ -1021,7 +1079,7 @@ function finishTake() {
   take = undefined
   clearInterval(ticker)
   setRecording(false)
-  clearHands()
+  clearHands(false)
   if (piece) {
     const stored = persist([piece, ...works])
     choose(piece)
@@ -1102,13 +1160,13 @@ $('#help').onclick = () =>
   modal(
     '演奏指南',
     `<h3>${icon(Keyboard)} 键盘演奏</h3>
-<p>按美式键盘上的对应位置演奏，字母无需区分大小写。␣ 表示空格。标有 ⇧ 的琴键需要按住 Shift，其他键直接按即可。也可以用鼠标或触屏滑奏。</p>
-<p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。开启延音后，松开琴键仍会自然延续。</p>
+<p>按美式键盘上的对应位置演奏，字母无需区分大小写。空格专用于节拍器。标有 ⇧ 的琴键需要按住 Shift，其他键直接按即可。也可以用鼠标或触屏滑奏。</p>
+<p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。按住任一侧 Ctrl 或屏幕上的延音踏板，松开的音会继续响，放开踏板后自然衰减。Ctrl 和 Shift 可以同时按住。</p>
 <p>开启「音名提示」可在琴键顶部查看音名和八度，例如中央 C 是 C4。♯ 代表升半音。「键位标注」可单独开关。</p>
 <h3>${icon(Lightbulb)} 练习曲目</h3>
 <p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
 <h3>${icon(NotebookPen)} 创作与快捷键</h3>
-<p>打开创作模式，从第一音开始记录，Esc 或关闭开关自动保存。Ctrl+J 切换延音，Ctrl+M 切换节拍器。拖动谱下滑条浏览，播放时松开 3 秒后恢复跟随，暂停时可直接定位。</p>
+<p>打开创作模式，从第一音开始记录，Esc 或关闭开关自动保存。按空格启停节拍器，↑ 或 → 加快，↓ 或 ← 减慢，每次 1 BPM，长按可连续调整。拖动谱下滑条浏览，播放时松开 3 秒后恢复跟随，暂停时可直接定位。</p>
 <h3>${icon(SlidersHorizontal)} 声音</h3>
 <p>三种音色基于同一套 Yamaha C5 录音调音。采样来自 Alexander Holm 的 Salamander Grand Piano V2，由 Tone.js 分发，采用 CC BY 3.0 许可。若听到合成音，请检查系统的 MP3 解码支持。</p>
 <p>《月光奏鸣曲》三个乐章的按键时间表由 Stewart Holmes 编订的 Mutopia #276 转换并调整速度与力度，按 CC BY-SA 2.5 共享。https://creativecommons.org/licenses/by-sa/2.5/</p>`,

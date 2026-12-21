@@ -4,6 +4,7 @@ import {
   keys,
   defaults,
   valid,
+  migrateMapping,
   resolve,
   pitches,
   binding,
@@ -14,9 +15,9 @@ import {
 } from '../src/mapping'
 import { songs, parse } from '../src/songs'
 
-test('US 48 positions include punctuation and space', () => {
-  expect(keys).toHaveLength(48)
-  expect(new Set(keys).size).toBe(48)
+test('US 47 positions include punctuation and reserve space for the metronome', () => {
+  expect(keys).toHaveLength(47)
+  expect(new Set(keys).size).toBe(47)
   const codes = [
     'Backquote',
     'Digit1',
@@ -37,20 +38,21 @@ test('US 48 positions include punctuation and space', () => {
     'Slash',
     'Space',
   ]
-  expect(codes.map(fromCode).join('')).toBe("`10-=qp[]\\a;'z,./ ")
+  expect(codes.map(fromCode).join('')).toBe("`10-=qp[]\\a;'z,./")
+  expect(fromCode('Space')).toBeUndefined()
   expect(fromCode('Enter')).toBeUndefined()
 })
-test('88 keys with 52 whites, 40 shifted, four unpaired treble keys', () => {
+test('88 keys with 52 whites, 41 shifted, three unpaired treble keys', () => {
   const map = defaults()
   expect(valid(map)).toBe(true)
-  expect(new Set(map).size).toBe(48)
+  expect(new Set(map).size).toBe(47)
   expect(pitches.filter((n) => !isBlack(n))).toHaveLength(52)
   expect([21, 60, 64, 65, 108].map(noteName)).toEqual(['A0', 'C4', 'E4', 'F4', 'C8'])
-  expect(pitches.filter((n) => binding(map, n).shift)).toHaveLength(40)
-  for (const k of keys.slice(-4)) expect(resolve(map, k, false)).toBe(resolve(map, k, true))
-  expect(sequence(map, [60, 76, 75, 108])).toBe('c Shift+e Shift+w Space')
+  expect(pitches.filter((n) => binding(map, n).shift)).toHaveLength(41)
+  for (const k of keys.slice(-3)) expect(resolve(map, k, false)).toBe(resolve(map, k, true))
+  expect(sequence(map, [60, 76, 75, 108])).toBe('c Shift+e Shift+w Shift+3')
 })
-test('any of the 48 keys may replace any binding and round-trip without ambiguity', () => {
+test('any of the 47 keys may replace any binding and round-trip without ambiguity', () => {
   const map = defaults()
   for (const pitch of pitches)
     for (const key of keys) {
@@ -64,10 +66,10 @@ test('any of the 48 keys may replace any binding and round-trip without ambiguit
   expect(map).toEqual(defaults())
 })
 test('releasing a shared binding removes Shift from corresponding high note', () => {
-  const map = rebind(defaults(), 36, ' ')
-  expect(sequence(map, [36, 76, 108])).toBe('Space e Shift+Space')
+  const map = rebind(defaults(), 36, '/')
+  expect(sequence(map, [36, 76, 107])).toBe('/ e Shift+/')
   expect(resolve(map, 'e', false)).toBe(76)
-  expect(resolve(map, ' ', true)).toBe(108)
+  expect(resolve(map, '/', true)).toBe(107)
   expect(valid(Array(88).fill('e'))).toBe(false)
   expect(valid([''])).toBe(false)
   expect(() => rebind(map, 70, '&')).toThrow()
@@ -170,4 +172,22 @@ test('WAV header, clipping, interleave and safe portable filenames', () => {
   expect(filename('创作 08:55:43')).toBe('创作 08-55-43')
   expect(filename('CON')).toBe('_CON')
   expect(() => wavHeader(2 ** 30)).toThrow()
+})
+
+test('legacy maps retire space independently in both zones, preserving all other keys', () => {
+  const legacy = [...keys.slice(0, 44), ...keys.slice(4), ' ']
+  expect(valid(legacy)).toBe(false)
+  expect(migrateMapping(legacy)).toEqual(defaults())
+  expect(() => rebind(defaults(), 60, ' ')).toThrow()
+  const custom = rebind(defaults(), 60, '/')
+  custom[0] = ' '
+  custom[50] = ' '
+  const migrated = migrateMapping(custom)!
+  expect(valid(migrated)).toBe(true)
+  expect(migrated).not.toContain(' ')
+  custom.forEach((k, i) => {
+    if (k !== ' ') expect(migrated[i]).toBe(k)
+  })
+  expect(migrateMapping(migrated)).toEqual(migrated)
+  expect(migrateMapping(Array(88).fill(' '))).toBeUndefined()
 })

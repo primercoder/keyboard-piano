@@ -216,7 +216,31 @@ fn open_releases() -> Result<()> {
     Ok(())
 }
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Let the instrument handle Ctrl+note combinations such as Ctrl+R and Ctrl+P.
+    #[cfg(target_os = "windows")]
+    let builder = builder.setup(|app| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+        use windows_core::Interface;
+        if let Some(window) = app.get_webview_window("main") {
+            window.with_webview(|webview| {
+                // SAFETY: with_webview runs on the WebView2 controller's UI thread.
+                let result = unsafe {
+                    webview
+                        .controller()
+                        .CoreWebView2()
+                        .and_then(|view| view.Settings())
+                        .and_then(|settings| settings.cast::<ICoreWebView2Settings3>())
+                        .and_then(|settings| settings.SetAreBrowserAcceleratorKeysEnabled(false))
+                };
+                if let Err(error) = result {
+                    eprintln!("Cannot disable WebView2 keyboard shortcuts: {error}");
+                }
+            })?;
+        }
+        Ok(())
+    });
+    builder
         .manage(Mutex::new(Export::default()))
         .invoke_handler(tauri::generate_handler![
             open_releases,

@@ -581,3 +581,50 @@ button[hidden] {
   padding: 10px 12px;
   gap: 12px;
 }
+#sustain,
+#met {
+  border-radius: 8px;
+  padding: 0 7px;
+  gap: 6px;
+}
+#sustain {
+  touch-action: none;
+}
+#sustain[aria-pressed='true'],
+#met[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--purple) 12%, transparent);
+  color: var(--purple);
+}
+.legend .engaged {
+  color: var(--purple);
+}
+.legend .engaged kbd {
+  background: var(--purple);
+  border-color: transparent;
+  color: white;
+  box-shadow: none;
+}
+.legend kbd + kbd {
+  margin-left: -4px;
+}
+@media (max-width: 1120px) {
+  #sustain,
+  #met {
+    padding: 0 3px;
+  }
+  .legend {
+    gap: 12px;
+  }
+}
+@media (max-width: 1000px) {
+  .legend {
+    font-size: 12px;
+    gap: 10px;
+  }
+  .legend span {
+    gap: 5px;
+  }
+  .legend > .grow + span {
+    display: none;
+  }
+}

@@ -610,10 +610,6 @@ button[aria-checked='true'] i:before {
 .legend .lucide-arrow-big-up {
   color: var(--purple);
 }
-.legend strong {
-  font-size: 18px;
-  line-height: 1;
-}
 kbd {
   font-weight: 500;
   font-family: inherit;
@@ -852,9 +848,6 @@ textarea {
 #layout button {
   height: 36px;
   width: 6.5%;
-}
-#layout button:only-child {
-  width: 39%;
 }
 #hint {
   font-size: 13px;

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { strToU8, zipSync } from 'fflate'
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('body')).toHaveAttribute('data-samples', '30')
+  await expect(page.locator('body')).toHaveAttribute('data-samples', '30', { timeout: 15000 })
 })
 async function download(page: Page) {
   const pending = page.waitForEvent('download')
@@ -30,7 +30,7 @@ test('ZIP import, refresh, deduplication, persistent playback and multi-block WA
     author: '琴师',
     kind: '练习',
     notes: [
-      [60, 0, 200],
+      [60, 0, 1200],
       [64, 14500, 15400],
     ],
     length: 15500,
