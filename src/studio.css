@@ -587,9 +587,7 @@ button[hidden] {
   padding: 0 7px;
   gap: 6px;
 }
-#sustain {
-  touch-action: none;
-}
+
 #sustain[aria-pressed='true'],
 #met[aria-pressed='true'] {
   background: color-mix(in srgb, var(--purple) 12%, transparent);
@@ -623,8 +621,5 @@ button[hidden] {
   }
   .legend span {
     gap: 5px;
-  }
-  .legend > .grow + span {
-    display: none;
   }
 }

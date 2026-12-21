@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { strToU8, zipSync } from 'fflate'
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await page.click('#skipGuide')
   await expect(page.locator('body')).toHaveAttribute('data-samples', '30', { timeout: 15000 })
 })
 async function download(page: Page) {

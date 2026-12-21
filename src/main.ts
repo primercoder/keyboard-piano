@@ -64,6 +64,7 @@ import { Piano } from './sound'
 import './style.css'
 import './studio.css'
 import { Take, position, type Piece } from './performance'
+import { startGuide, shortcutHints } from './guide'
 import { ScoreStrip } from './strip'
 const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!
 const icon = (name: IconNode, size = 19) =>
@@ -152,7 +153,7 @@ ${btn('copy', '复制按键序列', Copy)}${btn('full', '查看完整曲谱', Ma
 <div class="tools sound">
 ${icon(PianoIcon, 21)}<label class="select"><select aria-label="钢琴音色" id="preset"><option>三角钢琴</option><option>柔和钢琴</option><option>明亮钢琴</option></select>${icon(ChevronDown, 16)}</label>
 <span class="rule"></span>
-<button id="sustain" aria-pressed="false" title="按住 Ctrl 或此按钮延音，松开即释放">${icon(AudioLines)}延音踏板</button>
+<button id="sustain" aria-pressed="false" title="按住 Ctrl 延音，松开即释放">${icon(AudioLines)}延音踏板</button>
 <div class="metro">${btn('met', '节拍器', Metronome, '节拍器')}
 <div class="bpm">${btn('slower', '减慢', Minus)}<input id="tempo" type="number" aria-label="节拍速度" min="40" max="220"><small>BPM</small>${btn('faster', '加快', Plus)}</div></div>
 <div class="grow"></div>
@@ -163,8 +164,6 @@ ${switcher('labels', '键位标注')}<span class="rule"></span>
 </div>
 <div class="case"><div id="bed"></div></div>
 <div class="legend">
-<span id="low"><b></b>低音区 A0–E4</span><span id="high"><b></b>高音区 F4–C8</span>
-<span class="rule"></span>
 <span id="shiftHint"><kbd>Shift</kbd>切换高音</span>
 <span id="pedalHint"><kbd>Ctrl</kbd>按住延音</span>
 <span id="metHint"><kbd>空格</kbd>节拍器</span>
@@ -244,16 +243,7 @@ function setPedal(source: string, pressed: boolean) {
   pedal.setAttribute('aria-pressed', String(down))
   $('#pedalHint').classList.toggle('engaged', down)
 }
-pedal.onpointerdown = (e) => {
-  if (e.button !== 0) return
-  e.preventDefault()
-  pedal.setPointerCapture(e.pointerId)
-  setPedal(pointerId(e), true)
-}
-pedal.onlostpointercapture =
-  pedal.onpointerup =
-  pedal.onpointercancel =
-    (e) => setPedal(pointerId(e), false)
+shortcutHints(pedal, $('#met'))
 let labels = read('labels') !== 'false',
   pitchHints = read('pitchHints') === 'true'
 function switches() {
@@ -296,12 +286,12 @@ function highlight() {
   actives.forEach((n) => pianoKey(n).classList.add('down'))
   $('#played').textContent = Array.from(actives, noteName).join('  ')
 }
-function press(id: string, n: number, shift?: boolean) {
+function press(id: string, n: number) {
   if (held.has(id)) return
   held.set(id, n)
   piano.play(id, n)
   if (take) {
-    take.down(id, n, performance.now(), shift)
+    take.down(id, n, performance.now())
     const last = take.notes.length - 1
     track.querySelector('.current')?.classList.remove('current')
     track.insertAdjacentHTML('beforeend', tile(n, last))
@@ -365,12 +355,12 @@ bed.oncontextmenu = (e) => {
 }
 const shifts = new Set<string>()
 function shiftState(on: boolean) {
-  $('#high').classList.toggle('shift', on)
   $('#shiftHint').classList.toggle('engaged', on)
   bed.classList.toggle('shift', on)
 }
 let editKey: ((key: string) => void) | undefined
 window.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || document.querySelector('#guide')) return
   if (!dialog.open && e.key === 'Escape' && take) {
     e.preventDefault()
     finishTake()
@@ -395,11 +385,7 @@ window.addEventListener('keydown', (e) => {
       tempo.blur()
     else return
   }
-  if (
-    e.code === 'ControlLeft' ||
-    e.code === 'ControlRight' ||
-    (e.code === 'Enter' && e.target === pedal)
-  ) {
+  if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
     e.preventDefault()
     if (!e.repeat) setPedal(e.code, true)
     return
@@ -427,7 +413,7 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault()
   const high = shifts.size > 0 || e.shiftKey
   const pitch = resolve(map, k, high)
-  if (!e.repeat && pitch !== undefined) press(e.code, pitch, high)
+  if (!e.repeat && pitch !== undefined) press(e.code, pitch)
 })
 window.addEventListener('keyup', (e) => {
   if (pedalSources.has(e.code)) setPedal(e.code, false)
@@ -834,21 +820,21 @@ async function copyScore() {
   if (dialog.open) $('#copyAll').innerHTML = icon(Check) + ' 已复制'
   else toast('已复制按键序列')
 }
-function showScore() {
-  const size = 120
-  const pages = Math.ceil(song.notes.length / size)
-  let page = Math.floor(index / size)
+const pageSize = 120
+function showScore(savedPage = Math.floor(index / pageSize), scroll = 0, outerScroll = 0) {
+  const pages = Math.ceil(song.notes.length / pageSize)
+  let page = savedPage
   modal(
     song.title,
     `<div class="sheetHeader"><p>按键谱 · 点击音符跳转，悬停查看时间</p><div class="grow"></div>${pages > 1 ? '<button id="backPage">上一页</button><span id="pageNum"></span><button id="nextPage">下一页</button>' : ''}</div><div id="sheet"></div>
  <p>文本序列 · Shift+ 表示按住 Shift 演奏高音</p>
- <textarea readonly id="sequence">${textScore()}</textarea><footer><button class="primary" id="copyAll">${icon(Copy, 16)}复制序列</button></footer>`,
+ <textarea readonly id="sequence">${textScore()}</textarea><footer><button id="sheetMapping">${icon(Keyboard, 17)}修改键位</button><button class="primary" id="copyAll">${icon(Copy, 16)}复制序列</button></footer>`,
     true,
   )
   function showPage() {
-    const start = page * size
+    const start = page * pageSize
     $('#sheet').innerHTML = song.notes
-      .slice(start, start + size)
+      .slice(start, start + pageSize)
       .map((n, i) => tile(n.pitch, start + i))
       .join('')
     $('#sheet').scrollTop = 0
@@ -870,6 +856,15 @@ function showScore() {
     }
   }
   showPage()
+  $('#sheet').scrollTop = scroll
+  dialog.scrollTop = outerScroll
+  $('#sheetMapping').onclick = () => {
+    const offset = $('#sheet').scrollTop
+    const outer = dialog.scrollTop
+    const focus =
+      index >= page * pageSize && index < (page + 1) * pageSize ? index : page * pageSize
+    openMapping(song.notes[focus].pitch, () => showScore(page, offset, outer))
+  }
   $('#copyAll').onclick = copyScore
   $('#sheet').onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')
@@ -880,10 +875,15 @@ function showScore() {
   }
 }
 $('#copy').onclick = copyScore
-$('#full').onclick = showScore
+$('#full').onclick = () => showScore()
 $('#mapping').onclick = () => openMapping(60)
 let previewTimer = 0
-function openMapping(pitch: number) {
+function openMapping(pitch: number, returnToSheet?: () => void) {
+  function done() {
+    editKey = undefined
+    if (returnToSheet) returnToSheet()
+    else dialog.close()
+  }
   let draft = map.slice()
   modal(
     '键位设置',
@@ -956,10 +956,10 @@ function openMapping(pitch: number) {
     save('mapping', map)
     renderKeys()
     renderScore()
-    dialog.close()
-    toast('键位和按键谱已更新')
+    done()
+    if (!returnToSheet) toast('键位和按键谱已更新')
   }
-  $('#cancel').onclick = () => dialog.close()
+  $('#cancel').onclick = done
   draw()
 }
 const tempo = $input('tempo')
@@ -1005,7 +1005,6 @@ function toggleMet() {
     }
   }, 25)
 }
-$('#met').onclick = toggleMet
 $('#met').setAttribute('aria-pressed', 'false')
 $('#met').setAttribute('aria-keyshortcuts', 'Space')
 $('#met').title = '空格 · 启停节拍器'
@@ -1015,11 +1014,33 @@ $('#faster').title = '→ 或 ↑ · 加快 1 BPM'
 function loadWorks(): Piece[] {
   try {
     const list = JSON.parse(read('works') ?? '[]')
-    if (Array.isArray(list))
-      return list.filter(
-        (w) =>
-          w?.created && typeof w.title === 'string' && Array.isArray(w.notes) && w.notes.length > 0,
-      )
+    if (!Array.isArray(list)) return []
+    // Older versions also wrote the physical shortcut. Pitch already identifies the note.
+    let migrated = false
+    const items = list.filter(
+      (w) =>
+        w?.created &&
+        typeof w.title === 'string' &&
+        Array.isArray(w.notes) &&
+        w.notes.length &&
+        w.notes.every((n: { pitch: number }) => pitches.includes(n?.pitch)),
+    )
+    for (const piece of items)
+      for (const note of piece.notes) {
+        if ('key' in note || 'shift' in note) {
+          delete note.key
+          delete note.shift
+          migrated = true
+        }
+      }
+    if (migrated) {
+      try {
+        save('works', list)
+      } catch {
+        toast('本次已忽略旧键位，存储空间不足，未能写入更新')
+      }
+    }
+    return items
   } catch {}
   return []
 }
@@ -1060,7 +1081,7 @@ function startTake() {
   pause()
   clearHands(false)
   setFollow(false)
-  take = new Take(map, pedalSources.size > 0)
+  take = new Take(pedalSources.size > 0)
   setRecording(true)
   $('h1').textContent = '自由创作'
   $('.title span').textContent = '记录中'
@@ -1156,12 +1177,13 @@ function showWorks() {
   })
 }
 $('#works').onclick = showWorks
-$('#help').onclick = () =>
+$('#help').onclick = () => {
   modal(
     '演奏指南',
-    `<h3>${icon(Keyboard)} 键盘演奏</h3>
+    `<button id="replayGuide" class="primary" ${take ? 'disabled' : ''}>${icon(Lightbulb, 17)}重新观看引导</button>
+<h3>${icon(Keyboard)} 键盘演奏</h3>
 <p>按美式键盘上的对应位置演奏，字母无需区分大小写。空格专用于节拍器。标有 ⇧ 的琴键需要按住 Shift，其他键直接按即可。也可以用鼠标或触屏滑奏。</p>
-<p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。按住任一侧 Ctrl 或屏幕上的延音踏板，松开的音会继续响，放开踏板后自然衰减。Ctrl 和 Shift 可以同时按住。</p>
+<p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。按住任一侧 Ctrl，松开的音会继续响，放开踏板后自然衰减。Ctrl 和 Shift 可以同时按住。</p>
 <p>开启「音名提示」可在琴键顶部查看音名和八度，例如中央 C 是 C4。♯ 代表升半音。「键位标注」可单独开关。</p>
 <h3>${icon(Lightbulb)} 练习曲目</h3>
 <p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
@@ -1171,3 +1193,32 @@ $('#help').onclick = () =>
 <p>三种音色基于同一套 Yamaha C5 录音调音。采样来自 Alexander Holm 的 Salamander Grand Piano V2，由 Tone.js 分发，采用 CC BY 3.0 许可。若听到合成音，请检查系统的 MP3 解码支持。</p>
 <p>《月光奏鸣曲》三个乐章的按键时间表由 Stewart Holmes 编订的 Mutopia #276 转换并调整速度与力度，按 CC BY-SA 2.5 共享。https://creativecommons.org/licenses/by-sa/2.5/</p>`,
   )
+
+  $('#replayGuide').onclick = () => {
+    dialog.close()
+    showGuide()
+  }
+}
+function showGuide() {
+  const key = pad(binding(map, 60).key)
+  startGuide(
+    key,
+    () => {
+      piano.play('guide', 60)
+      pianoKey(60).classList.add('down')
+    },
+    () => {
+      piano.stop('guide', true)
+      pianoKey(60).classList.remove('down')
+    },
+    () => {
+      try {
+        save('guideSeen', true)
+      } catch {
+        toast('存储空间不足，未能保存教学进度')
+      }
+      $('#help').focus({ preventScroll: true })
+    },
+  )
+}
+if (read('guideSeen') !== 'true') showGuide()

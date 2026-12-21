@@ -597,19 +597,6 @@ button[aria-checked='true'] i:before {
 .legend span {
   gap: 7px;
 }
-.legend b {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #798298;
-}
-#high b {
-  background: #9674ee;
-}
-#high.shift,
-.legend .lucide-arrow-big-up {
-  color: var(--purple);
-}
 kbd {
   font-weight: 500;
   font-family: inherit;

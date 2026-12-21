@@ -82,6 +82,8 @@ test('all scores have ordered timestamps and playable notes', () => {
       expect(n.at).toBeGreaterThanOrEqual(at)
       expect(n.off).toBeGreaterThan(n.at)
       expect(pitches).toContain(n.pitch)
+      expect(n).not.toHaveProperty('key')
+      expect(n).not.toHaveProperty('shift')
       at = n.at
     }
     expect(song.length).toBeGreaterThan(at)
@@ -92,10 +94,10 @@ test('all scores have ordered timestamps and playable notes', () => {
 
 import { Take, position } from '../src/performance'
 test('a take retains press/release times, pedal, overlap and the final rest without audio', () => {
-  const t = new Take(defaults(), false)
+  const t = new Take(false)
   expect(t.finish(120)).toBeUndefined()
-  t.down('e', 76, 500, true)
-  t.down('e', 76, 515, true)
+  t.down('e', 76, 500)
+  t.down('e', 76, 515)
   t.down('mouse', 60, 560)
   t.sustain(true, 610)
   t.up('e', 700)
@@ -104,8 +106,8 @@ test('a take retains press/release times, pedal, overlap and the final rest with
   const song = t.finish(1130)!
   expect(song.length).toBe(630)
   expect(song.notes).toEqual([
-    { pitch: 76, key: 'e', shift: true, at: 0, off: 200, ringUntil: 400 },
-    { pitch: 60, key: 'c', shift: false, at: 60, off: 450 },
+    { pitch: 76, at: 0, off: 200, ringUntil: 400 },
+    { pitch: 60, at: 60, off: 450 },
   ])
   expect(position(song.notes, 59)).toBe(0)
   expect(position(song.notes, 60)).toBe(1)

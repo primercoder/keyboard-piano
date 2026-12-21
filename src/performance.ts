@@ -1,5 +1,3 @@
-import { binding } from './mapping'
-
 // Times are milliseconds on the original performance clock, independent of playback speed.
 export type Stroke = {
   pitch: number
@@ -7,8 +5,6 @@ export type Stroke = {
   off: number
   velocity?: number
   ringUntil?: number
-  key?: string
-  shift?: boolean
 }
 export type Piece = {
   title: string
@@ -44,19 +40,15 @@ export class Take {
   private held = new Map<string, Stroke>()
   private sustained: Stroke[] = []
   private origin?: number
-  constructor(
-    private map: string[],
-    private pedal: boolean,
-  ) {}
+  constructor(private pedal: boolean) {}
   elapsed(now: number) {
     return now - (this.origin ?? now)
   }
-  down(id: string, pitch: number, now: number, shift?: boolean) {
+  down(id: string, pitch: number, now: number) {
     if (this.held.has(id)) return
     this.origin ??= now
     const at = this.elapsed(now)
-    const b = binding(this.map, pitch)
-    const n = { pitch, at, off: at, key: b.key, shift: shift ?? b.shift }
+    const n = { pitch, at, off: at }
     this.notes.push(n)
     this.held.set(id, n)
   }
