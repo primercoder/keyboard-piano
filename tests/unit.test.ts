@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest'
 import {
+  rows,
   fromCode,
   keys,
   defaults,
@@ -42,37 +43,65 @@ test('US 47 positions include punctuation and reserve space for the metronome', 
   expect(fromCode('Space')).toBeUndefined()
   expect(fromCode('Enter')).toBeUndefined()
 })
-test('88 keys with 52 whites, 41 shifted, three unpaired treble keys', () => {
+const none = new Set<string>(),
+  left = new Set(['ShiftLeft']),
+  right = new Set(['ShiftRight']),
+  both = new Set([...left, ...right])
+test('triads on the home row, ascending pitch on every row and complete middle register', () => {
   const map = defaults()
   expect(valid(map)).toBe(true)
-  expect(new Set(map).size).toBe(47)
   expect(pitches.filter((n) => !isBlack(n))).toHaveLength(52)
-  expect([21, 60, 64, 65, 108].map(noteName)).toEqual(['A0', 'C4', 'E4', 'F4', 'C8'])
-  expect(pitches.filter((n) => binding(map, n).shift)).toHaveLength(41)
-  for (const k of keys.slice(-3)) expect(resolve(map, k, false)).toBe(resolve(map, k, true))
-  expect(sequence(map, [60, 76, 75, 108])).toBe('c Shift+e Shift+w Shift+3')
+  expect(sequence(map, [48, 52, 55, 60, 64, 67, 72, 76, 79, 84])).toBe("a s d g h j k l ; '")
+  const direct = keys.map((k) => resolve(map, k, none)).sort((a, b) => a! - b!)
+  expect(direct).toEqual(pitches.filter((n) => n >= 42 && n <= 88))
+  for (const row of rows) {
+    const order = [...row].map((k) => resolve(map, k, none))
+    expect(order).toEqual(order.slice().sort((a, b) => a! - b!))
+  }
+  expect(sequence(map, [21, 60, 76, 75, 108])).toBe("LShift+` g l 9 RShift+'")
 })
-test('any of the 47 keys may replace any binding and round-trip without ambiguity', () => {
+test('each Shift only affects its physical half, together they reach both extremes', () => {
+  const map = defaults()
+  const outer: number[] = []
+  for (const [i, row] of rows.entries()) {
+    for (const [j, key] of [...row].entries()) {
+      const isLeft = j < [6, 5, 5, 5][i]
+      const base = resolve(map, key, none)!
+      expect(isLeft ? base <= 62 : base >= 63).toBe(true)
+      const shifted = resolve(map, key, both)!
+      expect(resolve(map, key, isLeft ? left : right)).toBe(shifted)
+      expect(resolve(map, key, isLeft ? right : left)).toBe(base)
+      if (shifted === base) continue
+      expect(isLeft ? shifted < 42 : shifted > 88).toBe(true)
+      outer.push(shifted)
+    }
+  }
+  expect(outer.sort((a, b) => a - b)).toEqual(pitches.filter((n) => n < 42 || n > 88))
+  expect(resolve(map, ' ', both)).toBeUndefined()
+})
+test('all 88 × 47 rebindings keep both layers unique and the displayed modifiers playable', () => {
   const map = defaults()
   for (const pitch of pitches)
     for (const key of keys) {
       const next = rebind(map, pitch, key)
-      if (!valid(next) || next[pitch - 21] !== key) throw Error('invalid ' + pitch + ' ' + key)
+      if (!valid(next) || next.notes[pitch - 21] !== key)
+        throw Error('invalid ' + pitch + ' ' + key)
       for (const n of pitches) {
         const b = binding(next, n)
-        if (resolve(next, b.key, b.shift) !== n) throw Error('round trip ' + n)
+        const modifiers = b.shift === 'ShiftLeft' ? left : b.shift === 'ShiftRight' ? right : none
+        if (resolve(next, b.key, modifiers) !== n) throw Error('round trip ' + n)
       }
     }
   expect(map).toEqual(defaults())
-})
-test('releasing a shared binding removes Shift from corresponding high note', () => {
-  const map = rebind(defaults(), 36, '/')
-  expect(sequence(map, [36, 76, 107])).toBe('/ e Shift+/')
-  expect(resolve(map, 'e', false)).toBe(76)
-  expect(resolve(map, '/', true)).toBe(107)
-  expect(valid(Array(88).fill('e'))).toBe(false)
-  expect(valid([''])).toBe(false)
   expect(() => rebind(map, 70, '&')).toThrow()
+})
+test('cross-hand rebinding uses the Shift on the new physical side', () => {
+  const map = rebind(defaults(), 21, 'j')
+  expect(sequence(map, [21, 67, 91])).toBe('RShift+j j LShift+`')
+  expect(resolve(map, 'j', left)).toBe(67)
+  expect(resolve(map, 'j', right)).toBe(21)
+  expect(valid({ layout: 'hands', notes: Array(88).fill('x') })).toBe(false)
+  expect(migrateMapping(JSON.parse(JSON.stringify(map)))).toEqual(map)
 })
 test('all scores have ordered timestamps and playable notes', () => {
   expect(songs.length).toBeGreaterThanOrEqual(19)
@@ -187,14 +216,23 @@ test('legacy maps retire space independently in both zones, preserving all other
   expect(valid(legacy)).toBe(false)
   expect(migrateMapping(legacy)).toEqual(defaults())
   expect(() => rebind(defaults(), 60, ' ')).toThrow()
-  const custom = rebind(defaults(), 60, '/')
+  const old = [...keys.slice(0, 44), ...keys.slice(4), keys[3]]
+  expect(migrateMapping(old)).toEqual(defaults())
+  const custom = rebind({ layout: 'classic', notes: old }, 60, '/').notes
   custom[0] = ' '
   custom[50] = ' '
   const migrated = migrateMapping(custom)!
   expect(valid(migrated)).toBe(true)
-  expect(migrated).not.toContain(' ')
+  expect(migrated.notes).not.toContain(' ')
+  expect(migrated.layout).toBe('classic')
+  expect(resolve(migrated, '/', none)).toBe(60)
+  for (const n of pitches) {
+    const b = binding(migrated, n)
+    for (const shifts of [left, right, both])
+      expect(resolve(migrated, b.key, b.shift ? shifts : none)).toBe(n)
+  }
   custom.forEach((k, i) => {
-    if (k !== ' ') expect(migrated[i]).toBe(k)
+    if (k !== ' ') expect(migrated.notes[i]).toBe(k)
   })
   expect(migrateMapping(migrated)).toEqual(migrated)
   expect(migrateMapping(Array(88).fill(' '))).toBeUndefined()

@@ -30,6 +30,8 @@ import {
   Maximize2,
   X,
   ArrowBigUp,
+  ArrowBigLeft,
+  ArrowBigRight,
   Metronome,
   AudioLines,
   Check,
@@ -44,7 +46,10 @@ import {
   pitches,
   binding,
   fromCode,
-  split,
+  secondary,
+  assigned,
+  hand,
+  type Modifier,
   keys,
   rows,
   resolve,
@@ -53,7 +58,6 @@ import {
   defaults,
   noteName,
   isBlack,
-  isHigh,
   sequence,
 } from './mapping'
 import { landscape } from './scene'
@@ -71,7 +75,16 @@ const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySele
 const icon = (name: IconNode, size = 19) =>
   createElement(name, { width: size, height: size, 'stroke-width': 1.85, 'aria-hidden': 'true' })
     .outerHTML
-const arrow = icon(ArrowBigUp, 15)
+const arrows = {
+  Shift: icon(ArrowBigUp, 15),
+  ShiftLeft: icon(ArrowBigLeft, 15),
+  ShiftRight: icon(ArrowBigRight, 15),
+}
+const shiftName = { Shift: 'Shift', ShiftLeft: '左 Shift', ShiftRight: '右 Shift' }
+const shiftSymbol = { Shift: '⇧', ShiftLeft: '⇦', ShiftRight: '⇨' }
+const arrow = (shift?: Modifier) => (shift ? arrows[shift] : '')
+const keyLabel = ({ key, shift }: ReturnType<typeof binding>) =>
+  (shift ? shiftName[shift] + ' + ' : '') + pad(key)
 const pad = (k: string) => k.toUpperCase()
 const btn = (id: string, label: string, svg: IconNode, extra = '') =>
   `<button id="${id}" title="${label}" aria-label="${label}">${icon(svg)}${extra}</button>`
@@ -84,7 +97,7 @@ function initial() {
     const m = JSON.parse(read('mapping') ?? 'null')
     const restored = migrateMapping(m)
     if (restored) {
-      if (m.includes(' ')) save('mapping', restored)
+      if (Array.isArray(m)) save('mapping', restored)
       return restored
     }
   } catch {}
@@ -165,7 +178,7 @@ ${switcher('labels', '键位标注')}<span class="rule"></span>
 </div>
 <div class="case"><div id="bed"></div></div>
 <div class="legend">
-<span id="shiftHint"><kbd>Shift</kbd>切换高音</span>
+<span id="shiftHint"></span>
 <span id="pedalHint"><kbd>Ctrl</kbd>按住延音</span>
 <span id="metHint"><kbd>空格</kbd>节拍器</span>
 <span title="↑ → 加快，↓ ← 减慢"><kbd>←</kbd><kbd>→</kbd>调节拍速</span>
@@ -272,17 +285,23 @@ const held = new Map<string, number>()
 const pianoKey = (n: number) => $('#n' + n)
 function renderKeys() {
   let w = 0
+  $('#shiftHint').innerHTML =
+    map.layout === 'hands'
+      ? '<span id="leftShift"><kbd>左 Shift</kbd>⇦ 左手降音</span><span id="rightShift"><kbd>右 Shift</kbd>⇨ 右手升音</span>'
+      : '<kbd>Shift</kbd>⇧ 切换高音'
   $('#bed').innerHTML = pitches
     .map((n) => {
       const black = isBlack(n),
         pos = black ? w - 0.315 : w++
       const b = binding(map, n)
-      const label = (b.shift ? 'Shift + ' : '') + pad(b.key)
-      return `<button tabindex="-1" id="n${n}" data-note="${n}" title="${noteName(n)} · ${label}" aria-label="${noteName(n)} ${label}" class="key ${black ? 'black' : 'white'} ${isHigh(n) ? 'treble' : 'bass'}" style="left:${(pos / 52) * 100}%">
+      const label = keyLabel(b)
+      return `<button tabindex="-1" id="n${n}" data-note="${n}" title="${noteName(n)} · ${label}" aria-label="${noteName(n)} ${label}" class="key ${black ? 'black' : 'white'} ${b.shift ?? ''}" style="left:${(pos / 52) * 100}%">
    <em aria-hidden="true" class="pitch">${noteName(n)}</em>
-   <span>${b.shift ? arrow : ''}${pad(b.key)}</span>${n % 12 === 0 ? `<small>${noteName(n)}</small>` : ''}</button>`
+   <span>${arrow(b.shift)}${pad(b.key)}</span>${n % 12 === 0 ? `<small>${noteName(n)}</small>` : ''}</button>`
     })
     .join('')
+  shiftState()
+  highlight()
 }
 function highlight() {
   const actives = new Set(held.values())
@@ -308,11 +327,8 @@ function press(id: string, n: number) {
   if (follow && !playing) {
     if (n === song.notes[index].pitch) {
       if (index === song.notes.length - 1) {
-        if (!loop) {
-          toast('练习完成')
-          setFollow(false)
-        }
         seekTo(0)
+        toast('完成一遍 · 从第一音继续跟弹')
       } else seekTo(index + 1)
     } else {
       const current = document.querySelector<HTMLElement>('#track .current')
@@ -358,9 +374,14 @@ bed.oncontextmenu = (e) => {
   if (n && !take) openMapping(n)
 }
 const shifts = new Set<string>()
-function shiftState(on: boolean) {
-  $('#shiftHint').classList.toggle('engaged', on)
-  bed.classList.toggle('shift', on)
+function shiftState() {
+  const left = shifts.has('ShiftLeft'),
+    right = shifts.has('ShiftRight')
+  $('#shiftHint').classList.toggle('engaged', map.layout === 'classic' && (left || right))
+  document.querySelector('#leftShift')?.classList.toggle('engaged', left)
+  document.querySelector('#rightShift')?.classList.toggle('engaged', right)
+  bed.classList.toggle('shift-left', left)
+  bed.classList.toggle('shift-right', right)
 }
 let editKey: ((key: string) => void) | undefined
 window.addEventListener('keydown', (e) => {
@@ -411,19 +432,18 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code.startsWith('Shift')) {
     shifts.add(e.code)
-    shiftState(true)
+    shiftState()
   }
   if (!k) return
   e.preventDefault()
-  const high = shifts.size > 0 || e.shiftKey
-  const pitch = resolve(map, k, high)
+  const pitch = resolve(map, k, shifts)
   if (!e.repeat && pitch !== undefined) press(e.code, pitch)
 })
 window.addEventListener('keyup', (e) => {
   if (pedalSources.has(e.code)) setPedal(e.code, false)
   if (e.code.startsWith('Shift')) {
     shifts.delete(e.code)
-    shiftState(shifts.size > 0)
+    shiftState()
   }
   release(e.code)
 })
@@ -432,7 +452,7 @@ function clearHands(resetModifiers = true) {
   for (const id of held.keys()) if (!id.startsWith('demo')) held.delete(id)
   if (resetModifiers) {
     shifts.clear()
-    shiftState(false)
+    shiftState()
     for (const source of pedalSources) setPedal(source, false)
   }
   highlight()
@@ -461,7 +481,7 @@ function tile(n: number, i: number) {
   const b = binding(map, n)
   const at = (take?.notes ?? song.notes)[i].at
   const when = clock(at / 1000) + '.' + String(Math.floor(at) % 1000).padStart(3, '0')
-  return `<button class="tile" data-i="${i}" title="第 ${i + 1} 音 · ${when}"><b>${b.shift ? arrow : ''}${pad(b.key)}</b><small>${noteName(n)}</small></button>`
+  return `<button class="tile" data-i="${i}" title="第 ${i + 1} 音 · ${when} · ${keyLabel(b)}"><b>${arrow(b.shift)}${pad(b.key)}</b><small>${noteName(n)}</small></button>`
 }
 function renderScore() {
   $('h1').textContent = song.title
@@ -482,6 +502,10 @@ function update(force = false) {
   showTime()
   $('#count').textContent = `${index + 1} / ${song.notes.length}`
   strip.show(index, force)
+  if (dialog.open) {
+    document.querySelector('#sheet .current')?.classList.remove('current')
+    document.querySelector('#sheet [data-i="' + index + '"]')?.classList.add('current')
+  }
   document.querySelector('.target')?.classList.remove('target')
   if (follow) pianoKey(song.notes[index].pitch).classList.add('target')
 }
@@ -517,7 +541,8 @@ function choose(piece: Piece) {
 }
 function skip(step: number) {
   const list = song.created ? works : songs
-  choose(list[(list.indexOf(song) + step + list.length) % list.length])
+  const current = song.created ? list.indexOf(song) : songIndex
+  choose(list[(current + step + list.length) % list.length])
 }
 $('#prev').onclick = () => skip(-1)
 $('#next').onclick = () => skip(1)
@@ -625,7 +650,6 @@ const samplesReady = piano.load().then((count) => {
 })
 
 function modal(title: string, content: string, wide = false) {
-  pause()
   clearHands()
   dialog.scrollTop = 0
   dialog.className = wide ? 'wide' : ''
@@ -821,7 +845,12 @@ function showLibrary(message = '') {
       const before = songs.length
       const count = pack ? await importPack(pack) : await refreshLibrary()
       startupError = ''
-      if (!song.created) choose(songs.find((s) => s.title === song.title) ?? songs[0])
+      if (!song.created) {
+        const current = songs.findIndex((s) => s.title === song.title)
+        // Keep the playing snapshot and its clock even if a file changed on disk.
+        if (playing) songIndex = current
+        else if (!songs.includes(song)) choose(songs[current] ?? songs[0])
+      }
       if (notice.isConnected && dialog.open)
         showLibrary(pack ? `已导入 ${count} 首 · 新增 ${songs.length - before} 首` : '已刷新曲库')
     } catch (e) {
@@ -863,7 +892,8 @@ function showLibrary(message = '') {
     }
     const b = target.closest<HTMLElement>('[data-song]')
     if (b) {
-      choose(songs[Number(b.dataset.song)])
+      const selected = songs[Number(b.dataset.song)]
+      if (selected !== song) choose(selected)
       dialog.close()
     }
   }
@@ -902,7 +932,7 @@ function showScore(savedPage = Math.floor(index / pageSize), scroll = 0, outerSc
   modal(
     song.title,
     `<div class="sheetHeader"><p>按键谱 · 点击音符跳转，悬停查看时间</p><div class="grow"></div>${pages > 1 ? '<button id="backPage">上一页</button><span id="pageNum"></span><button id="nextPage">下一页</button>' : ''}</div><div id="sheet"></div>
- <p>文本序列 · Shift+ 表示按住 Shift 演奏高音</p>
+ <p>文本序列 · ${map.layout === 'hands' ? '⇦ LShift+ 按住左 Shift · ⇨ RShift+ 按住右 Shift' : '⇧ Shift+ 按住任一 Shift'}</p>
  <textarea readonly id="sequence">${textScore()}</textarea><footer><button id="sheetMapping">${icon(Keyboard, 17)}修改键位</button><button class="primary" id="copyAll">${icon(Copy, 16)}复制序列</button></footer>`,
     true,
   )
@@ -959,10 +989,10 @@ function openMapping(pitch: number, returnToSheet?: () => void) {
     if (returnToSheet) returnToSheet()
     else dialog.close()
   }
-  let draft = map.slice()
+  let draft = map
   modal(
     '键位设置',
-    `<div class="zones"><button id="zone0">低音区 · A0 – E4</button><button id="zone1">高音区 · F4 – C8</button></div>
+    `<div class="zones"><button id="zone0"></button><button id="zone1"></button></div>
  <div id="pitches"></div>
  <h3 id="selected"></h3>
  <div id="layout"></div>
@@ -971,36 +1001,50 @@ function openMapping(pitch: number, returnToSheet?: () => void) {
     true,
   )
   function draw() {
-    for (const i of [0, 1]) $('#zone' + i).classList.toggle('selected', i === Number(isHigh(pitch)))
+    const hands = draft.layout === 'hands'
+    const shifted = secondary(draft, pitch)
+    $('#zone0').textContent = hands ? '直接演奏 · F♯2 – E6' : '经典低音 · A0 – E4'
+    $('#zone1').textContent = hands ? 'Shift 扩展 · A0 – F2 / F6 – C8' : '经典高音 · F4 – C8'
+    for (const i of [0, 1]) $('#zone' + i).classList.toggle('selected', i === Number(shifted))
     $('#pitches').innerHTML = pitches
-      .filter((n) => isHigh(n) === isHigh(pitch))
-      .map(
-        (n) => `
-  <button data-pitch="${n}" class="${pitch === n ? 'selected' : ''}">${noteName(n)}<small>${binding(draft, n).shift ? '⇧' : ''}${pad(draft[n - 21])}</small></button>`,
-      )
+      .filter((n) => secondary(draft, n) === shifted)
+      .map((n) => {
+        const b = binding(draft, n)
+        return `<button data-pitch="${n}" title="${keyLabel(b)}" class="${hands && n === 89 ? 'upper-range' : ''} ${pitch === n ? 'selected' : ''}">${noteName(n)}<small>${b.shift ? shiftSymbol[b.shift] : ''}${pad(b.key)}</small></button>`
+      })
       .join('')
-    $('#selected').textContent = `为 ${noteName(pitch)} 选择按键，或直接按下实体键`
+    $('#selected').textContent =
+      `${noteName(pitch)} · ${keyLabel(binding(draft, pitch))}　点击下方键位或按实体键修改`
     $('#layout').innerHTML = rows
       .map(
         (row) =>
-          `<div>${[...row].map((k) => `<button class="${k === draft[pitch - 21] ? 'selected' : ''}" data-k="${keys.indexOf(k)}">${pad(k)}</button>`).join('')}</div>`,
+          '<div>' +
+          [...row]
+            .map((k) => {
+              const n = assigned(draft, k, shifted)
+              const side = hands ? hand(k) : ''
+              const hint = hands && shifted ? shiftName[hand(k)] + ' + ' : ''
+              return `<button title="${hint}${pad(k)} · ${n === undefined ? '未分配' : noteName(n)}" class="${side} ${n === pitch ? 'selected' : ''}" data-k="${keys.indexOf(k)}">${pad(k)}<small>${n === undefined ? '—' : noteName(n)}</small></button>`
+            })
+            .join('') +
+          '</div>',
       )
       .join('')
-    $('#hint').textContent =
-      '47 个可用键位 · 同区重复会交换，跨区复用时按住 Shift 弹高音。空格留给节拍器。'
+    $('#hint').textContent = hands
+      ? '左右手以空隙分开。⇦ 按左 Shift，⇨ 按右 Shift。改键只交换同一层的音。'
+      : '已保留经典自定义布局。按任一 Shift 切换高音，恢复默认可改用左右手布局。'
   }
   editKey = (k) => {
-    const old = resolve(draft, k, isHigh(pitch))
-    const swap =
-      old !== undefined && old !== pitch && isHigh(pitch) === isHigh(old) && draft[old - 21] === k
+    const old = assigned(draft, k, secondary(draft, pitch))
     draft = rebind(draft, pitch, k)
     draw()
-    $('#hint').textContent = swap
-      ? `已交换 ${noteName(old)} 和 ${noteName(pitch)} 的键位，保存后生效。`
-      : `已为 ${noteName(pitch)} 设置 ${pad(k)}，保存后生效。`
+    $('#hint').textContent =
+      old !== undefined && old !== pitch
+        ? `已交换 ${noteName(old)} 和 ${noteName(pitch)} 的键位，保存后生效。`
+        : `已为 ${noteName(pitch)} 设置 ${keyLabel(binding(draft, pitch))}，保存后生效。`
   }
   $('#layout').onclick = (e) => {
-    const i = (e.target as HTMLElement).dataset.k
+    const i = (e.target as HTMLElement).closest<HTMLElement>('[data-k]')?.dataset.k
     if (i !== undefined) editKey?.(keys[Number(i)])
   }
   $('#pitches').onclick = (e) => {
@@ -1018,7 +1062,7 @@ function openMapping(pitch: number, returnToSheet?: () => void) {
     draw()
   }
   $('#zone1').onclick = () => {
-    pitch = split
+    pitch = draft.layout === 'hands' ? 21 : 65
     draw()
   }
   $('#reset').onclick = () => {
@@ -1229,8 +1273,8 @@ function showWorks() {
     download.onclick = () => showExport(w, showWorks)
     open.onclick = () => {
       dialog.close()
-      choose(w)
-      play()
+      if (w !== song) choose(w)
+      if (!playing) play()
     }
     rename.onclick = () => {
       row.innerHTML =
@@ -1273,13 +1317,13 @@ $('#help').onclick = () => {
     '演奏指南',
     `<button id="replayGuide" class="primary" ${take ? 'disabled' : ''}>${icon(Lightbulb, 17)}重新观看引导</button>
 <h3>${icon(Keyboard)} 键盘演奏</h3>
-<p>按美式键盘上的对应位置演奏，字母无需区分大小写。空格专用于节拍器。标有 ⇧ 的琴键需要按住 Shift，其他键直接按即可。也可以用鼠标或触屏滑奏。</p>
-<p>低音区 A0–E4，高音区 F4–C8。仅在跨区复用时才区分 Shift。按住任一侧 Ctrl，松开的音会继续响，放开踏板后自然衰减。Ctrl 和 Shift 可以同时按住。</p>
+<p>按美式键盘上的对应位置演奏，字母无需区分大小写。空格专用于节拍器。${map.layout === 'hands' ? '⇦ 代表左 Shift，⇨ 代表右 Shift。' : '⇧ 代表任一 Shift。'}没有箭头的琴键直接按即可。也可以用鼠标或触屏滑奏。</p>
+<p>${map.layout === 'hands' ? '默认布局从左到右升高，G 是中央 C。左 Shift 只降低左手，右 Shift 只升高右手，可以同时按住。没有复用的键保持原音。' : '正在使用经典布局，任一 Shift 都可以切换高音。恢复默认可启用左右手布局。'}按住任一侧 Ctrl，松开的音会继续响，放开踏板后自然衰减。Ctrl 和 Shift 可以同时按住。</p>
 <p>开启「音名提示」可在琴键顶部查看音名和八度，例如中央 C 是 C4。♯ 代表升半音。「键位标注」可单独开关。</p>
 <h3>${icon(Lightbulb)} 练习曲目</h3>
-<p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
+<p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。弹完自动回到第一音，关闭跟弹开关即可结束。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
 <h3>${icon(NotebookPen)} 创作与快捷键</h3>
-<p>打开创作模式，从第一音开始记录，Esc 或关闭开关自动保存。按空格启停节拍器，↑ 或 → 加快，↓ 或 ← 减慢，每次 1 BPM，长按可连续调整。拖动谱下滑条浏览，播放时松开 3 秒后恢复跟随，暂停时可直接定位。</p>
+<p>打开创作模式，从第一音开始记录，Esc 或关闭开关自动保存。按空格启停节拍器，↑ 或 → 加快，↓ 或 ← 减慢，每次 1 BPM，长按可连续调整。拖动谱下滑条浏览，播放时松开 3 秒后恢复跟随，暂停时保留浏览位置，滑动不改变播放进度。</p>
 <h3>${icon(SlidersHorizontal)} 声音</h3>
 <p>三种音色基于同一套 Yamaha C5 录音调音。采样来自 Alexander Holm 的 Salamander Grand Piano V2，由 Tone.js 分发，采用 CC BY 3.0 许可。若听到合成音，请检查系统的 MP3 解码支持。</p>
 <p>《月光奏鸣曲》三个乐章的按键时间表由 Stewart Holmes 编订的 Mutopia #276 转换并调整速度与力度，按 CC BY-SA 2.5 共享。https://creativecommons.org/licenses/by-sa/2.5/</p>`,
@@ -1294,13 +1338,14 @@ function showGuide() {
   const key = pad(binding(map, 60).key)
   startGuide(
     key,
+    map.layout === 'hands',
     () => {
       piano.play('guide', 60)
       pianoKey(60).classList.add('down')
     },
     () => {
       piano.stop('guide', true)
-      pianoKey(60).classList.remove('down')
+      highlight()
     },
     () => {
       try {

@@ -576,7 +576,9 @@ button[aria-checked='true'] i:before {
 .white.target svg {
   color: #422294;
 }
-#bed.shift .treble svg {
+#bed.shift-left .ShiftLeft svg,
+#bed.shift-right .ShiftRight svg,
+#bed:is(.shift-left, .shift-right) .Shift svg {
   stroke-width: 3;
   fill: currentColor;
 }
@@ -801,8 +803,11 @@ textarea {
 }
 #pitches {
   display: grid;
-  grid-template-columns: repeat(11, 1fr);
+  grid-template-columns: repeat(12, 1fr);
   gap: 6px;
+}
+#pitches .upper-range {
+  grid-column: 1;
 }
 #pitches button,
 #layout button {

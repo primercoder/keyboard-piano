@@ -709,3 +709,39 @@ button[hidden] {
   max-height: 160px;
   overflow: auto;
 }
+
+#shiftHint:has(#leftShift) {
+  gap: clamp(10px, 1.1vw, 22px);
+}
+#layout .ShiftLeft + .ShiftRight {
+  margin-left: 16px;
+}
+#layout button {
+  height: 46px;
+  gap: 2px;
+  flex-direction: column;
+  font-weight: 600;
+}
+#layout small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+#layout button.selected small,
+#pitches button.selected small {
+  color: var(--purple);
+}
+@media (max-height: 770px) {
+  #layout button {
+    height: 38px;
+    gap: 0;
+  }
+  #layout small {
+    font-size: 10px;
+  }
+}
+@media (max-width: 1050px) {
+  .legend .grow + span {
+    display: none;
+  }
+}

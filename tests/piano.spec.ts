@@ -47,24 +47,24 @@ test('real sample output, chord, hold shift, release in either order, and blur',
   page,
 }) => {
   const k = page.keyboard
-  await k.down('Shift')
+  await k.down('ShiftLeft')
   await k.down('e')
-  await expect(page.locator('#n76')).toHaveClass(/down/)
+  await expect(page.locator('#n30')).toHaveClass(/down/)
   await expect.poll(() => page.evaluate(() => (window as any).level())).toBeGreaterThan(0.002)
-  await k.up('Shift')
-  await k.down('c')
+  await k.up('ShiftLeft')
+  await k.down('g')
   await expect(page.locator('.down')).toHaveCount(2)
   await k.up('e')
   await expect(page.locator('#played')).toHaveText('C4')
-  await k.down('Shift')
-  await k.down('3')
+  await k.down('ShiftRight')
+  await k.down("'")
   await expect(page.locator('#n108')).toHaveClass(/down/)
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await expect(page.locator('.down')).toHaveCount(0)
 })
 test('mapping changes labels, Shift, output text and persists', async ({ page }) => {
   await page.click('#mapping')
-  await page.click('[data-pitch="36"]')
+  await page.click('[data-pitch="76"]')
   await expect(page.locator('#layout button')).toHaveCount(47)
   await page.keyboard.press('Space')
   await expect(page.locator('#hint')).toContainText('空格用于启停节拍器')
@@ -72,22 +72,22 @@ test('mapping changes labels, Shift, output text and persists', async ({ page })
   await page.keyboard.press('/')
   await page.click('#apply')
   await expect(page.locator('#track .tile').first().locator('svg')).toHaveCount(0)
-  await expect(page.locator('#n107 svg')).toHaveCount(1)
+  await expect(page.locator('#n100 svg')).toHaveCount(1)
   await page.reload()
   await page.click('#full')
-  await expect(page.locator('#sequence')).toHaveValue(/^e Shift\+w e /)
+  await expect(page.locator('#sequence')).toHaveValue(/^\/ 9 \/ /)
   await page.click('#close')
   await page.click('#follow')
   await page.keyboard.press('s')
   await expect(page.locator('#count')).toHaveText(/^1 /)
-  await page.keyboard.press('e')
+  await page.keyboard.press('/')
   await expect(page.locator('#count')).toHaveText(/^2 /)
   await page.locator('#n75').click()
   await expect(page.locator('#count')).toHaveText(/^3 /)
   await page.click('#mapping')
   await page.click('#reset')
   await page.click('#apply')
-  await expect(page.locator('#n76 svg')).toHaveCount(1)
+  await expect(page.locator('#n76 span')).toHaveText('L')
 })
 test('song search, rate, loop, pause, seek, and settings', async ({ page }) => {
   await page.click('#library')
@@ -125,13 +125,13 @@ test('edit by right click, cancel, shift indicators, and unpaired high notes', a
   await expect(page.locator('#selected')).toContainText('E5')
   await page.keyboard.press('a')
   await page.click('#cancel')
-  await expect(page.locator('#n76')).toContainText('E')
+  await expect(page.locator('#n76')).toContainText('L')
   await page.keyboard.down('Shift')
-  await expect(page.locator('#shiftHint')).toHaveClass(/engaged/)
+  await expect(page.locator('#leftShift')).toHaveClass(/engaged/)
   await page.keyboard.up('Shift')
-  await expect(page.locator('#shiftHint')).not.toHaveClass(/engaged/)
-  await page.keyboard.down('/')
-  await expect(page.locator('#played')).toHaveText('B7')
+  await expect(page.locator('#leftShift')).not.toHaveClass(/engaged/)
+  await page.keyboard.down('\\')
+  await expect(page.locator('#played')).toHaveText('E6')
 })
 
 test('record and replay chord, save on Esc or toggle, rename and delete', async ({ page }) => {
@@ -265,7 +265,7 @@ test('blur releases live controls but playback continues without animation frame
     expect(Number(await page.inputValue('#seek'))).toBeGreaterThan(600)
     await expect(page.locator('#play')).toHaveAttribute('aria-label', '暂停')
     await expect(page.locator('#sustain')).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('#shiftHint')).not.toHaveClass(/engaged/)
+    await expect(page.locator('#leftShift')).not.toHaveClass(/engaged/)
     await expect.poll(() => page.evaluate(() => (window as any).level())).toBeGreaterThan(0.0001)
     await page.keyboard.up('c')
     await page.keyboard.up('Shift')
@@ -344,33 +344,33 @@ test('Ctrl and Shift are independent, recording holds only released notes until 
   await page.click('#record')
   await k.down('Control')
   await expect(pedal).toHaveAttribute('aria-pressed', 'true')
-  await k.down('Shift')
+  await k.down('ShiftLeft')
   await k.down('e')
-  await expect(page.locator('#n76')).toHaveClass(/down/)
-  await k.up('Shift')
+  await expect(page.locator('#n30')).toHaveClass(/down/)
+  await k.up('ShiftLeft')
   await k.up('e')
   await expect(pedal).toHaveAttribute('aria-pressed', 'true')
-  await k.press('c')
+  await k.press('g')
   await k.press('Space')
   await k.press('ArrowRight')
   await expect(page.locator('#tempo')).toHaveValue('97')
   await expect(page.locator('#met')).toHaveAttribute('aria-pressed', 'true')
   await k.up('Control')
   await expect(pedal).toHaveAttribute('aria-pressed', 'false')
-  await k.down('Shift')
+  await k.down('ShiftRight')
   await k.down('Control')
-  await k.down('w')
-  await expect(page.locator('#n75')).toHaveClass(/down/)
+  await k.down('l')
+  await expect(page.locator('#n100')).toHaveClass(/down/)
   await k.up('Control')
-  await expect(page.locator('#n75')).toHaveClass(/down/)
-  await expect(page.locator('#shiftHint')).toHaveClass(/engaged/)
-  await k.up('w')
-  await k.up('Shift')
+  await expect(page.locator('#n100')).toHaveClass(/down/)
+  await expect(page.locator('#rightShift')).toHaveClass(/engaged/)
+  await k.up('l')
+  await k.up('ShiftRight')
   await k.press('Escape')
   const notes = await page.evaluate(
     () => JSON.parse(localStorage.getItem('pianora.works')!)[0].notes,
   )
-  expect(notes.map((n: any) => n.pitch)).toEqual([76, 60, 75])
+  expect(notes.map((n: any) => n.pitch)).toEqual([30, 60, 100])
   for (const n of notes) {
     expect(n).not.toHaveProperty('key')
     expect(n).not.toHaveProperty('shift')
@@ -403,7 +403,7 @@ test('left/right Ctrl, pointer and blur release the pedal without stealing J or 
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await expect(page.locator('.key.down')).toHaveCount(0)
   await expect(pedal).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.locator('#shiftHint')).not.toHaveClass(/engaged/)
+  await expect(page.locator('#leftShift')).not.toHaveClass(/engaged/)
 })
 test('arrow shortcuts repeat and clamp BPM without disturbing dialogs', async ({ page }) => {
   const tempo = page.locator('#tempo')
@@ -435,8 +435,12 @@ test('arrow shortcuts repeat and clamp BPM without disturbing dialogs', async ({
 test('migrates a custom space mapping on startup and ignores an old latched pedal', async ({
   page,
 }) => {
-  const { defaults, rebind } = await import('../src/mapping')
-  const old = rebind(defaults(), 60, 'v')
+  const { keys, rebind } = await import('../src/mapping')
+  const old = rebind(
+    { layout: 'classic', notes: [...keys.slice(0, 44), ...keys.slice(4), keys[3]] },
+    60,
+    'v',
+  ).notes
   old[87] = ' '
   await page.evaluate((value) => {
     localStorage.setItem('pianora.mapping', JSON.stringify(value))
@@ -447,6 +451,139 @@ test('migrates a custom space mapping on startup and ignores an old latched peda
   await expect(page.locator('#n108 span')).toHaveText('3')
   await expect(page.locator('#sustain')).toHaveAttribute('aria-pressed', 'false')
   expect(
-    await page.evaluate(() => JSON.parse(localStorage.getItem('pianora.mapping')!)),
+    await page.evaluate(() => JSON.parse(localStorage.getItem('pianora.mapping')!).notes),
   ).not.toContain(' ')
 })
+
+test('left and right Shift are independent even for chords and changing release order', async ({
+  page,
+}) => {
+  const k = page.keyboard
+  await expect(page.locator('#n60')).toHaveAttribute('title', 'C4 · G')
+  await expect(page.locator('#n27')).toHaveAttribute('title', 'D♯1 · 左 Shift + A')
+  await expect(page.locator('#n91')).toHaveAttribute('title', 'G6 · 右 Shift + J')
+  await k.down('ShiftRight')
+  await k.down('a')
+  await k.down('j')
+  await expect(page.locator('#played')).toHaveText('C3 G6')
+  await k.down('ShiftLeft')
+  await expect(page.locator('#leftShift')).toHaveClass(/engaged/)
+  await expect(page.locator('#rightShift')).toHaveClass(/engaged/)
+  await k.up('ShiftRight')
+  await expect(page.locator('#played')).toHaveText('C3 G6')
+  await expect(page.locator('#rightShift')).not.toHaveClass(/engaged/)
+  await k.up('a')
+  await k.up('j')
+  await k.down('a')
+  await k.down('j')
+  await expect(page.locator('#played')).toHaveText('D♯1 G4')
+  await k.up('a')
+  await k.up('j')
+  await k.down('ControlLeft')
+  await k.down('ShiftRight')
+  await page.click('#record')
+  await k.down('a')
+  await k.down('j')
+  await expect(page.locator('#played')).toHaveText('D♯1 G6')
+  await k.up('a')
+  await k.up('j')
+  await k.up('ShiftLeft')
+  await k.press('g')
+  await k.press('j')
+  await k.up('ShiftRight')
+  await k.up('ControlLeft')
+  await k.press('Escape')
+  const events = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('pianora.works')!)[0].notes,
+  )
+  expect(events.map((e: any) => e.pitch)).toEqual([27, 91, 60, 91])
+  expect(events.every((e: any) => e.ringUntil >= e.off)).toBe(true)
+  await page.click('#full')
+  await expect(page.locator('#sequence')).toHaveValue('LShift+a RShift+j g RShift+j')
+})
+
+for (const source of ['library', 'works'])
+  test(
+    source + ' keeps playing through navigation, help, score and remapping',
+    async ({ page }) => {
+      test.setTimeout(40000)
+      if (source === 'works') {
+        await page.evaluate(() =>
+          localStorage.setItem(
+            'pianora.works',
+            JSON.stringify([
+              {
+                created: 1,
+                title: '长音测试',
+                kind: '原创',
+                author: '测试',
+                length: 30000,
+                notes: Array.from({ length: 60 }, (_, i) => ({
+                  pitch: 60 + (i % 2),
+                  at: i * 500,
+                  off: i * 500 + 460,
+                })),
+              },
+            ]),
+          ),
+        )
+        await page.reload()
+        await page.click('#works')
+        await page.click('#myList .song')
+      } else await page.click('#play')
+      const current = async () => Number(await page.inputValue('#seek'))
+      const title = await page.textContent('h1')
+      for (const id of ['library', 'works', 'mapping', 'help', 'full']) {
+        const before = await current()
+        await page.click('#' + id)
+        await expect(page.locator('dialog[open]')).toBeVisible()
+        if (id === 'library') {
+          await page.fill('#search', '月光')
+          await page.click('#reloadPack')
+          await expect(page.locator('#packMessage')).toContainText('已刷新曲库')
+        }
+        if (id === 'mapping') await page.keyboard.press('v')
+        const opened = await current()
+        await expect.poll(current).toBeGreaterThan(opened + 240)
+        await expect
+          .poll(() => page.evaluate(() => (window as any).level()))
+          .toBeGreaterThan(0.0001)
+        await page.click(id === 'mapping' ? '#apply' : '#close')
+        await expect(page.locator('#play')).toHaveAttribute('aria-label', '暂停')
+        expect(await current()).toBeGreaterThan(before + 240)
+        expect(await page.textContent('h1')).toEqual(title)
+      }
+      await page.click('#play')
+      const paused = await current()
+      await page.click('#help')
+      await page.click('#close')
+      expect(await current()).toBe(paused)
+      await expect(page.locator('#play')).toHaveAttribute('aria-label', '播放示范')
+    },
+  )
+
+for (const loop of [false, true])
+  test('follow restarts after the last correct pitch, playback loop ' + loop, async ({ page }) => {
+    await page.click('#record')
+    await page.keyboard.press('g')
+    await page.keyboard.press('ShiftRight+j')
+    await page.keyboard.press('Escape')
+    if (loop) await page.click('#loop')
+    await page.click('#follow')
+    for (let round = 0; round < 3; round++) {
+      await expect(page.locator('#follow')).toHaveAttribute('aria-checked', 'true')
+      await expect(page.locator('#count')).toHaveText('1 / 2')
+      await expect(page.locator('#n60')).toHaveClass(/target/)
+      await page.keyboard.press('g')
+      await expect(page.locator('#n91')).toHaveClass(/target/)
+      await page.keyboard.press('ShiftLeft+j')
+      await expect(page.locator('#count')).toHaveText('2 / 2')
+      await page.keyboard.press('ShiftRight+j')
+      await expect(page.locator('#track .current')).toHaveAttribute('data-i', '0')
+      await expect(page.locator('#play')).toHaveAttribute('aria-label', '播放示范')
+      await expect(page.locator('#seek')).toHaveValue('0')
+    }
+    await page.click('#follow')
+    await expect(page.locator('.target')).toHaveCount(0)
+    await expect(page.locator('#follow')).toHaveAttribute('aria-checked', 'false')
+  })

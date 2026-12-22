@@ -8,9 +8,9 @@ test('first visit spotlights the controls, allows a note, remembers completion a
   const guide = page.locator('#guide')
   await expect(guide).toBeVisible()
   await expect(page.locator('.legend')).not.toContainText(/低音区|高音区/)
-  await page.keyboard.down('c')
+  await page.keyboard.down('g')
   await expect(page.locator('#n60')).toHaveClass(/down/)
-  await page.keyboard.up('c')
+  await page.keyboard.up('g')
   await page.keyboard.press('ArrowRight')
   await page.click('#guidePrev')
   for (let step = 1; step <= 8; step++) {

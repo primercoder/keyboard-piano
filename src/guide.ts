@@ -32,6 +32,7 @@ export function shortcutHints(pedal: HTMLElement, metronome: HTMLElement) {
 
 export function startGuide(
   centralKey: string,
+  hands: boolean,
   play: () => void,
   release: () => void,
   finish: () => void,
@@ -40,7 +41,7 @@ export function startGuide(
     [
       '.case',
       '欢迎使用 Pianora',
-      `先按一下 <kbd>${centralKey}</kbd>，听听中央 C（C4）。琴键上标着对应的电脑按键，带 ⇧ 的音需要同时按住 <kbd>Shift</kbd>。`,
+      `先按一下 <kbd>${centralKey}</kbd>，听听中央 C（C4）。${hands ? '⇦ 按左 Shift 降低左手，⇨ 按右 Shift 升高右手。两手可以独立切换。' : '带 ⇧ 的音需要同时按住 <kbd>Shift</kbd>。'}`,
     ],
     [
       '#mapping',
@@ -56,7 +57,7 @@ export function startGuide(
     [
       '.score',
       '看谱跟弹',
-      '开启「跟弹模式」，弹对亮起的琴键再前进。滑动按键谱只预览，点击音符可跳转。右上角可展开全谱。',
+      '开启「跟弹模式」，弹对亮起的琴键再前进，弹完从头再练。滑动按键谱只预览，点击音符可跳转。右上角可展开全谱。',
     ],
     [
       '#sustain, .metro',
