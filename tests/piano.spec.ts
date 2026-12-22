@@ -566,6 +566,7 @@ for (const loop of [false, true])
   test('follow restarts after the last correct pitch, playback loop ' + loop, async ({ page }) => {
     await page.click('#record')
     await page.keyboard.press('g')
+    await page.waitForTimeout(120)
     await page.keyboard.press('ShiftRight+j')
     await page.keyboard.press('Escape')
     if (loop) await page.click('#loop')

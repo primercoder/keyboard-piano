@@ -163,3 +163,91 @@ test('previous custom layout stays playable until the user resets it', async ({ 
   await expect(page.locator('#n60 span')).toHaveText('G')
   await expect(page.locator('#leftShift')).toBeVisible()
 })
+test('two lanes share a clock and follow waits for both hands in either order', async ({
+  page,
+}) => {
+  await page.click('#library')
+  await page.setInputFiles('#packFile', {
+    name: 'duet.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'pianora-1',
+        id: 'duet',
+        title: '双手练习',
+        kind: '练习',
+        author: '测试',
+        length: 2000,
+        notes: [
+          [48, 0, 200],
+          [60, 0, 210],
+          [52, 500, 720],
+          [64, 550, 780],
+          [67, 1000, 1320],
+        ],
+      }),
+    ),
+  })
+  await page.locator('.song').filter({ hasText: '双手练习' }).click()
+  await page.click('#follow')
+  await page.click('#full')
+  for (const root of ['#track', '#sheet']) {
+    const [a, b, c, d, e] = await page
+      .locator(root + ' .tile')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()))
+    expect(a.left).toBe(b.left)
+    expect(a.top).toBeGreaterThan(b.top)
+    expect(c.left).toBeGreaterThan(a.right)
+    expect(d.left).toBeGreaterThan(c.left)
+    expect(d.left).toBeLessThan(c.right)
+    expect(e.left).toBeGreaterThan(d.right)
+    await expect(page.locator(root + ' .current')).toHaveCount(2)
+  }
+  await page.click('#close')
+  const targets = () => page.locator('.target').evaluateAll((els) => els.map((el) => el.id))
+  expect(await targets()).toEqual(['n48', 'n60'])
+  await page.keyboard.press('g')
+  await page.click('#n67')
+  expect(await targets()).toEqual(['n48'])
+  await page.click('#n48')
+  expect(await targets()).toEqual(['n52', 'n64'])
+  await page.click('#n52')
+  expect(await targets()).toEqual(['n64'])
+  await page.click('#n64')
+  expect(await targets()).toEqual(['n67'])
+  await page.click('#n67')
+  expect(await targets()).toEqual(['n48', 'n60'])
+})
+
+test('full score keeps a two-hand prompt on one line across the page boundary', async ({
+  page,
+}) => {
+  const notes = Array.from({ length: 119 }, (_, i) => [60, 200 * i, 200 * i + 110])
+  notes.push([48, 23800, 23900], [64, 23850, 23950], [67, 24000, 24100])
+  await page.click('#library')
+  await page.setInputFiles('#packFile', {
+    name: 'pages.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'pianora-1',
+        id: 'pages',
+        title: '跨页练习',
+        kind: '练习',
+        author: '测试',
+        length: 24500,
+        notes,
+      }),
+    ),
+  })
+  await page.locator('.song').filter({ hasText: '跨页练习' }).click()
+  await page.click('#follow')
+  await page.click('#full')
+  await expect(page.locator('#sheet .staff:has([data-i="119"]) [data-i="120"]')).toHaveCount(1)
+  await page.click('#sheet [data-i="120"]')
+  await expect(page.locator('#track .current')).toHaveCount(2)
+  await expect(page.locator('#track [data-i="119"]')).toBeInViewport()
+  await page.click('#full')
+  await page.click('#nextPage')
+  await expect(page.locator('#sheet .tile')).toHaveCount(1)
+})

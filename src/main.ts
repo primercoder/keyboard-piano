@@ -1,3 +1,4 @@
+import { timeline, practiceGroups, low, tileWidth } from './timeline'
 import { choiceMenu } from './menu'
 import {
   createElement,
@@ -316,20 +317,27 @@ function press(id: string, n: number) {
   if (take) {
     take.down(id, n, performance.now())
     const last = take.notes.length - 1
-    track.querySelector('.current')?.classList.remove('current')
-    track.insertAdjacentHTML('beforeend', tile(n, last))
+    const start = Math.max(0, last - 69)
+    const recent = take.notes.slice(start)
+    const x = timeline(recent)
+    track.innerHTML = recent.map((note, i) => tile(note.pitch, start + i, x[i])).join('')
     track.lastElementChild?.classList.add('current')
-    if (track.children.length > 70) track.firstElementChild?.remove()
     track.scrollLeft = track.scrollWidth
     $('#count').textContent = take.notes.length + ' 个音'
   }
   highlight()
   if (follow && !playing) {
-    if (n === song.notes[index].pitch) {
-      if (index === song.notes.length - 1) {
+    if (targets().some((i) => song.notes[i].pitch === n)) {
+      matched.add(n)
+      if (targets().length) {
+        update(true)
+        return
+      }
+      const nextGroup = groups[index].end
+      if (nextGroup === song.notes.length) {
         seekTo(0)
         toast('完成一遍 · 从第一音继续跟弹')
-      } else seekTo(index + 1)
+      } else seekTo(nextGroup)
     } else {
       const current = document.querySelector<HTMLElement>('#track .current')
       if (!current) return
@@ -374,6 +382,23 @@ bed.oncontextmenu = (e) => {
   if (n && !take) openMapping(n)
 }
 const shifts = new Set<string>()
+const windowsDesktop = isTauri() && navigator.platform.startsWith('Win')
+let shiftRevision = 0
+let shiftTimer = 0
+function monitorShifts() {
+  const revision = ++shiftRevision
+  clearTimeout(shiftTimer)
+  if (!windowsDesktop || !shifts.size) return
+  async function check() {
+    const mask = await invoke<number>('shift_mask').catch(() => undefined)
+    if (revision !== shiftRevision || mask === undefined) return
+    if (!(mask & 1)) shifts.delete('ShiftLeft')
+    if (!(mask & 2)) shifts.delete('ShiftRight')
+    shiftState()
+    if (shifts.size) shiftTimer = window.setTimeout(check, 32)
+  }
+  shiftTimer = window.setTimeout(check, 16)
+}
 function shiftState() {
   const left = shifts.has('ShiftLeft'),
     right = shifts.has('ShiftRight')
@@ -431,7 +456,9 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.code.startsWith('Shift')) {
+    const overlap = shifts.size === 1 && !shifts.has(e.code)
     shifts.add(e.code)
+    if (overlap) monitorShifts()
     shiftState()
   }
   if (!k) return
@@ -442,7 +469,9 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (pedalSources.has(e.code)) setPedal(e.code, false)
   if (e.code.startsWith('Shift')) {
+    const overlap = shifts.size === 2
     shifts.delete(e.code)
+    if (overlap || !shifts.size) monitorShifts()
     shiftState()
   }
   release(e.code)
@@ -452,6 +481,7 @@ function clearHands(resetModifiers = true) {
   for (const id of held.keys()) if (!id.startsWith('demo')) held.delete(id)
   if (resetModifiers) {
     shifts.clear()
+    monitorShifts()
     shiftState()
     for (const source of pedalSources) setPedal(source, false)
   }
@@ -466,6 +496,16 @@ window.addEventListener('blur', () => {
 
 const track = $('#track'),
   seek = $input('seek')
+let positions = timeline(song.notes)
+let groups = practiceGroups(song.notes)
+const matched = new Set<number>()
+function targets() {
+  if (!follow) return [index]
+  const { start, end } = groups[index]
+  const pending: number[] = []
+  for (let i = start; i < end; i++) if (!matched.has(song.notes[i].pitch)) pending.push(i)
+  return pending
+}
 const strip = new ScoreStrip(
   track,
   $input('scrollScore'),
@@ -477,11 +517,11 @@ let time = 0,
   start = 0,
   scheduler = 0,
   next = 0
-function tile(n: number, i: number) {
+function tile(n: number, i: number, x = positions[i]) {
   const b = binding(map, n)
   const at = (take?.notes ?? song.notes)[i].at
   const when = clock(at / 1000) + '.' + String(Math.floor(at) % 1000).padStart(3, '0')
-  return `<button class="tile" data-i="${i}" title="第 ${i + 1} 音 · ${when} · ${keyLabel(b)}"><b>${arrow(b.shift)}${pad(b.key)}</b><small>${noteName(n)}</small></button>`
+  return `<button class="tile" style="left:${x}px" data-lane="${low(n) ? 'low' : 'high'}" data-i="${i}" title="第 ${i + 1} 音 · ${when} · ${keyLabel(b)}"><b>${arrow(b.shift)}${pad(b.key)}</b><small>${noteName(n)}</small></button>`
 }
 function renderScore() {
   $('h1').textContent = song.title
@@ -490,7 +530,7 @@ function renderScore() {
   $('#author').textContent = song.author
   seek.max = String(song.length)
   $('#total').textContent = clock(song.length / 1000 / rate)
-  strip.reset(song.notes.length, index)
+  strip.reset(positions, index)
   update(true)
 }
 function showTime() {
@@ -501,19 +541,23 @@ function showTime() {
 function update(force = false) {
   showTime()
   $('#count').textContent = `${index + 1} / ${song.notes.length}`
-  strip.show(index, force)
-  if (dialog.open) {
-    document.querySelector('#sheet .current')?.classList.remove('current')
-    document.querySelector('#sheet [data-i="' + index + '"]')?.classList.add('current')
-  }
-  document.querySelector('.target')?.classList.remove('target')
-  if (follow) pianoKey(song.notes[index].pitch).classList.add('target')
+  const pending = targets()
+  strip.show(index, force, pending)
+  if (dialog.open) markSheet(pending)
+  document.querySelectorAll('.target').forEach((el) => el.classList.remove('target'))
+  if (follow) for (const i of pending) pianoKey(song.notes[i].pitch).classList.add('target')
+}
+function markSheet(pending: number[]) {
+  document.querySelectorAll('#sheet .current').forEach((el) => el.classList.remove('current'))
+  for (const i of pending)
+    document.querySelector('#sheet [data-i="' + i + '"]')?.classList.add('current')
 }
 function seekTo(i: number, force = true, ms = song.notes[i].at) {
   const resume = playing
   pause()
-  index = i
-  time = ms
+  matched.clear()
+  index = follow ? groups[i].start : i
+  time = follow ? song.notes[index].at : ms
   update(force)
   if (resume) play()
 }
@@ -522,18 +566,26 @@ seek.oninput = () => {
   seekTo(position(song.notes, at), true, at)
 }
 function setFollow(on: boolean) {
-  if (on) pause()
+  matched.clear()
+  if (on) {
+    pause()
+    index = groups[index].start
+    time = song.notes[index].at
+  }
   follow = on
   toggle('follow', follow)
   update(true)
 }
 $('#follow').onclick = () => {
   setFollow(!follow)
-  if (follow) toast('跟随亮起的琴键，弹对后自动前进')
+  if (follow) toast('弹完所有亮起的琴键后自动前进，双手顺序不限')
 }
 function choose(piece: Piece) {
   pause()
   song = piece
+  matched.clear()
+  positions = timeline(song.notes)
+  groups = practiceGroups(song.notes)
   songIndex = songs.indexOf(piece)
   if (songIndex >= 0) save('songTitle', piece.title)
   index = time = 0
@@ -926,9 +978,20 @@ async function copyScore() {
   else toast('已复制按键序列')
 }
 const pageSize = 120
-function showScore(savedPage = Math.floor(index / pageSize), scroll = 0, outerScroll = 0) {
-  const pages = Math.ceil(song.notes.length / pageSize)
-  let page = savedPage
+function showScore(savedPage?: number, scroll = 0, outerScroll = 0) {
+  // Keep the entire practice group together, even at page boundaries.
+  const groupRight: number[] = []
+  for (let i = 0; i < groups.length; i++) {
+    const start = groups[i].start
+    groupRight[start] = Math.max(groupRight[start] ?? 0, positions[i])
+  }
+  const boundaries = [0]
+  while (boundaries[boundaries.length - 1] < groups.length) {
+    const last = Math.min(boundaries[boundaries.length - 1] + pageSize, groups.length) - 1
+    boundaries.push(groups[last].end)
+  }
+  const pages = boundaries.length - 1
+  let page = savedPage ?? boundaries.findIndex((end) => end > index) - 1
   modal(
     song.title,
     `<div class="sheetHeader"><p>按键谱 · 点击音符跳转，悬停查看时间</p><div class="grow"></div>${pages > 1 ? '<button id="backPage">上一页</button><span id="pageNum"></span><button id="nextPage">下一页</button>' : ''}</div><div id="sheet"></div>
@@ -937,13 +1000,24 @@ function showScore(savedPage = Math.floor(index / pageSize), scroll = 0, outerSc
     true,
   )
   function showPage() {
-    const start = page * pageSize
-    $('#sheet').innerHTML = song.notes
-      .slice(start, start + pageSize)
-      .map((n, i) => tile(n.pitch, start + i))
-      .join('')
-    $('#sheet').scrollTop = 0
-    $('#sheet [data-i="' + index + '"]')?.classList.add('current')
+    const start = boundaries[page]
+    const sheet = $('#sheet')
+    const width = sheet.clientWidth - 76
+    const lines: string[] = []
+    let origin = positions[start],
+      line = ''
+    for (let i = start; i < boundaries[page + 1]; i++) {
+      if (i === groups[i].start && groupRight[i] - origin + tileWidth > width && line) {
+        lines.push(line)
+        origin = positions[i]
+        line = ''
+      }
+      line += tile(song.notes[i].pitch, i, positions[i] - origin)
+    }
+    lines.push(line)
+    sheet.innerHTML = lines.map((row) => '<div class="staff">' + row + '</div>').join('')
+    sheet.scrollTop = 0
+    markSheet(targets())
     if (pages > 1) {
       $('#pageNum').textContent = page + 1 + ' / ' + pages
       $<HTMLButtonElement>('#backPage').disabled = page === 0
@@ -967,7 +1041,7 @@ function showScore(savedPage = Math.floor(index / pageSize), scroll = 0, outerSc
     const offset = $('#sheet').scrollTop
     const outer = dialog.scrollTop
     const focus =
-      index >= page * pageSize && index < (page + 1) * pageSize ? index : page * pageSize
+      index >= boundaries[page] && index < boundaries[page + 1] ? index : boundaries[page]
     openMapping(song.notes[focus].pitch, () => showScore(page, offset, outer))
   }
   $('#copyAll').onclick = copyScore
@@ -1321,7 +1395,7 @@ $('#help').onclick = () => {
 <p>${map.layout === 'hands' ? '默认布局从左到右升高，G 是中央 C。左 Shift 只降低左手，右 Shift 只升高右手，可以同时按住。没有复用的键保持原音。' : '正在使用经典布局，任一 Shift 都可以切换高音。恢复默认可启用左右手布局。'}按住任一侧 Ctrl，松开的音会继续响，放开踏板后自然衰减。Ctrl 和 Shift 可以同时按住。</p>
 <p>开启「音名提示」可在琴键顶部查看音名和八度，例如中央 C 是 C4。♯ 代表升半音。「键位标注」可单独开关。</p>
 <h3>${icon(Lightbulb)} 练习曲目</h3>
-<p>点击播放听示范，或打开跟弹模式，根据亮起的琴键逐音练习。弹完自动回到第一音，关闭跟弹开关即可结束。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
+<p>按键谱从左往右读，上排是中央 C 及以上的音，下排是更低的音。开启跟弹后，和弦和相隔不超过 80 毫秒的双手音会一起亮起，顺序不限，弹齐再前进。弹完自动回到第一音，关闭跟弹开关即可结束。点击按键谱可以跳转，展开后可查看和复制全曲按键。播放速度与节拍器可独立调整。</p>
 <h3>${icon(NotebookPen)} 创作与快捷键</h3>
 <p>打开创作模式，从第一音开始记录，Esc 或关闭开关自动保存。按空格启停节拍器，↑ 或 → 加快，↓ 或 ← 减慢，每次 1 BPM，长按可连续调整。拖动谱下滑条浏览，播放时松开 3 秒后恢复跟随，暂停时保留浏览位置，滑动不改变播放进度。</p>
 <h3>${icon(SlidersHorizontal)} 声音</h3>

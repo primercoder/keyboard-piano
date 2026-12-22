@@ -237,3 +237,21 @@ test('legacy maps retire space independently in both zones, preserving all other
   expect(migrateMapping(migrated)).toEqual(migrated)
   expect(migrateMapping(Array(88).fill(' '))).toBeUndefined()
 })
+
+import { timeline, practiceGroups, tileWidth } from '../src/timeline'
+test('opposite lanes pair within 80ms without chaining or merging same-hand runs', () => {
+  const notes = [
+    [60, 0],
+    [48, 80],
+    [61, 90],
+    [62, 100],
+    [49, 181],
+    [50, 181],
+    [63, 181],
+  ].map(([pitch, at]) => ({ pitch, at }))
+  expect(practiceGroups(notes).map((g) => g.start)).toEqual([0, 0, 2, 3, 4, 4, 4])
+  const x = timeline(notes)
+  expect(x[4]).toBe(x[6])
+  expect(x[5] - x[4]).toBeGreaterThan(tileWidth)
+  expect(x[3] - x[2]).toBeGreaterThan(tileWidth)
+})

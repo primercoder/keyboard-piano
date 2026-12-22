@@ -1,3 +1,4 @@
+import { tileWidth } from './timeline'
 // Virtualize long scores so a fast passage costs the same as a short melody.
 export class ScoreStrip {
   private length = 0
@@ -8,7 +9,8 @@ export class ScoreStrip {
   private resume = 0
   private first = -1
   private last = -1
-  private step = 0
+  private x: number[] = []
+  private marks: number[] = []
   private range = 0
   private animation = 0
   private goal = 0
@@ -107,7 +109,7 @@ export class ScoreStrip {
     if (!this.holding)
       this.resume = window.setTimeout(() => {
         this.browsing = false
-        if (this.length && this.playing()) this.show(this.focus)
+        if (this.length && this.playing()) this.show(this.focus, false, this.marks)
       }, 3000)
   }
   private browse(i: number, smooth = false) {
@@ -122,12 +124,19 @@ export class ScoreStrip {
     this.stopAnimation()
     clearTimeout(this.resume)
     this.length = 0
+    this.track.style.removeProperty('--end')
     this.track.innerHTML = ''
   }
-  reset(length: number, index: number) {
+  reset(x: number[], index: number) {
+    // The other lane can restart at the same onset after several chord tones.
+    // Search the monotone right edge, while each tile keeps its actual position.
+    let edge = 0
+    this.x = x.map((left) => (edge = Math.max(edge, left)))
+    const length = x.length
     this.stopAnimation()
     this.length = length
-    this.focus = this.cursor = index
+    this.focus = index
+    this.cursor = this.offset(index)
     this.browsing = false
     clearTimeout(this.resume)
     this.bar.max = String(length - 1)
@@ -135,12 +144,7 @@ export class ScoreStrip {
   }
   private layout() {
     if (!this.length) return
-    this.track.innerHTML = this.tile(0) + this.tile(0)
-    this.step =
-      this.track.children[1].getBoundingClientRect().left -
-      this.track.children[0].getBoundingClientRect().left
-    const gap = parseFloat(getComputedStyle(this.track).columnGap) || 0
-    this.range = Math.max(0, this.length * this.step - gap - this.track.clientWidth + 2)
+    this.range = Math.max(0, this.x[this.length - 1] + tileWidth - this.track.clientWidth)
     this.first = -1
     this.draw(this.cursor)
     this.bar.disabled = this.fits()
@@ -149,8 +153,18 @@ export class ScoreStrip {
     this.cursor = i
     const width = this.track.clientWidth
     const left = (this.range * i) / Math.max(1, this.length - 1)
-    const start = Math.max(0, Math.floor(left / this.step) - 8)
-    const end = Math.min(this.length, Math.ceil((left + width) / this.step) + 8)
+    const find = (px: number) => {
+      let lo = 0,
+        hi = this.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (this.x[mid] < px) lo = mid + 1
+        else hi = mid
+      }
+      return lo
+    }
+    const start = Math.max(0, find(left - tileWidth) - 8)
+    const end = Math.min(this.length, find(left + width) + 8)
     if (
       this.first < 0 ||
       start < this.first ||
@@ -164,21 +178,24 @@ export class ScoreStrip {
       const tiles = []
       for (let j = this.first; j < this.last; j++) tiles.push(this.tile(j))
       this.track.innerHTML = tiles.join('')
-      ;(this.track.firstElementChild as HTMLElement).style.marginLeft =
-        this.first * this.step + 'px'
-      ;(this.track.lastElementChild as HTMLElement).style.marginRight =
-        (this.length - this.last) * this.step + 'px'
+      this.track.style.setProperty('--end', this.x[this.length - 1] + tileWidth - 1 + 'px')
       this.mark()
     }
     this.track.scrollLeft = left
     this.bar.value = String(i)
   }
-  private mark() {
-    this.track.querySelector('.current')?.classList.remove('current')
-    this.track.querySelector('[data-i="' + this.focus + '"]')?.classList.add('current')
+  private offset(i: number) {
+    return (this.x[i] * (this.length - 1)) / Math.max(1, this.x[this.length - 1])
   }
-  show(i: number, force = false) {
-    this.focus = i
+  private mark() {
+    this.track.querySelectorAll('.current').forEach((el) => el.classList.remove('current'))
+    for (const j of this.marks)
+      this.track.querySelector('[data-i="' + j + '"]')?.classList.add('current')
+  }
+  show(index: number, force = false, marks = [index]) {
+    this.focus = index
+    this.marks = marks
+    const i = this.offset(index)
     if (force) {
       clearTimeout(this.resume)
       this.browsing = false

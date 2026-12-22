@@ -248,6 +248,26 @@ fn open_releases() -> Result<()> {
         .map_err(err)?;
     Ok(())
 }
+// Windows can deliver only the final key-up when both Shift keys overlap.
+#[tauri::command]
+fn shift_mask() -> u8 {
+    #[cfg(target_os = "windows")]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetAsyncKeyState(key: i32) -> i16;
+        }
+        // SAFETY: VK_LSHIFT and VK_RSHIFT are valid virtual key codes.
+        unsafe {
+            u8::from(GetAsyncKeyState(0xA0) < 0) | (u8::from(GetAsyncKeyState(0xA1) < 0) << 1)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        0
+    }
+}
+
 fn main() {
     let builder = tauri::Builder::default();
     // Let the instrument handle Ctrl+note combinations such as Ctrl+R and Ctrl+P.
@@ -276,6 +296,7 @@ fn main() {
     builder
         .manage(Mutex::new(Export::default()))
         .invoke_handler(tauri::generate_handler![
+            shift_mask,
             open_releases,
             open_storage,
             view_bundled,

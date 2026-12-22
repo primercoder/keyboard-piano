@@ -745,3 +745,74 @@ button[hidden] {
     display: none;
   }
 }
+
+.strip,
+.staff {
+  --row: clamp(32px, 4.6vh, 46px);
+  padding-left: 44px;
+  position: relative;
+  background: linear-gradient(
+    transparent calc(50% - 0.5px),
+    #8884ad36 50%,
+    transparent calc(50% + 0.5px)
+  );
+}
+.strip:before,
+.staff:before {
+  content: '高音\A低音';
+  white-space: pre;
+  position: absolute;
+  inset: 0 auto 0 0;
+  line-height: var(--row);
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+#track,
+.staff {
+  display: block;
+  height: calc(2 * var(--row));
+}
+#track:after {
+  content: '';
+  position: absolute;
+  left: var(--end, 0);
+  width: 1px;
+  height: 1px;
+}
+#sheet {
+  display: block;
+}
+.staff {
+  margin-bottom: 12px;
+  border-bottom: 1px solid #8884ad36;
+  box-sizing: content-box;
+}
+.staff .tile {
+  margin-left: 44px;
+}
+#sheet .tile,
+#track .tile {
+  position: absolute;
+  top: 0;
+  width: 68px;
+  height: var(--row);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.tile[data-lane='low'] {
+  transform: translateY(100%);
+}
+#sheet .tile b,
+#track .tile b {
+  width: 36px;
+  height: calc(var(--row) - 8px);
+  font-size: 14px;
+  border-radius: 7px;
+}
+.tile small {
+  font-size: 11px;
+}
