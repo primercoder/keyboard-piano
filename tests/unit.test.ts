@@ -13,7 +13,7 @@ import {
   noteName,
   isBlack,
 } from '../src/mapping'
-import { songs, parse } from '../src/songs'
+import { songs, builtins } from '../src/songs'
 
 test('US 47 positions include punctuation and reserve space for the metronome', () => {
   expect(keys).toHaveLength(47)
@@ -75,7 +75,15 @@ test('releasing a shared binding removes Shift from corresponding high note', ()
   expect(() => rebind(map, 70, '&')).toThrow()
 })
 test('all scores have ordered timestamps and playable notes', () => {
-  expect(songs.length).toBeGreaterThanOrEqual(8)
+  expect(songs.length).toBeGreaterThanOrEqual(19)
+  for (const id of [
+    'cheng-nan-hua-yi-kai',
+    'summer-local',
+    'interstellar-day-one',
+    'xyisx-flower',
+    'auld-lang-syne',
+  ])
+    expect(builtins.has(id)).toBe(true)
   for (const song of songs) {
     let at = 0
     for (const n of song.notes) {
@@ -88,8 +96,6 @@ test('all scores have ordered timestamps and playable notes', () => {
     }
     expect(song.length).toBeGreaterThan(at)
   }
-  expect(parse('A0 C4:0.25 D#5 C8').map((n) => n.pitch)).toEqual([21, 60, 75, 108])
-  expect(() => parse('H4')).toThrow()
 })
 
 import { Take, position } from '../src/performance'

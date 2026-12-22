@@ -14,29 +14,29 @@
 
 开启琴键上方的 **创作模式**，第一音开始计时。按 Esc 或再次点击开关即可保存。打开顶部的 **创作**，点作品回放，或选择导出音频、重命名、删除。空白演奏不会保存。曲目与作品都可变速和循环。
 
-- 作品保存在当前设备的应用本地存储中，清理应用数据会移除作品。浏览器和桌面版各自保存。
+- 作品保存在当前设备的应用本地存储中。桌面版点击「创作 → 存储位置 → 打开目录」可以查看自动同步的 `works/works.json`，复制到别处即可备份。修改这个副本不会更改演奏列表。浏览器和桌面版各自保存。
 - 每个音保存 MIDI 音高（21–108）、相对按下和松开时间、可选的力度与延音结束时间。所有时间均以毫秒为单位。旧作品中的物理按键和 Shift 字段会自动移除，保留原有音高和时序。
 - 内置曲目、导入曲谱与创作都按当前键位显示和复制。展开全谱，点击「修改键位」保存后即可看到更新的字符序列，仍停留在原页。改键不会改变回放或音频导出的音高。
 - 曲库和创作共用同一个按键回放引擎，使用钢琴采样实时发声。创作模式不访问麦克风，也不生成录音文件。
 
 ## 独立曲库
 
-Pianora 1.2.0 起支持[单独发布的曲库](https://github.com/primercoder/keyboard-piano-library)，无需重新安装程序即可更新曲目。程序保留原有内置曲目，首次启动即可离线演奏。
+Pianora 1.2.0 起支持[单独发布的曲库](https://github.com/primercoder/keyboard-piano-library)，无需重新安装程序即可更新曲目。1.5.0 构建时集成最新曲库，首次启动即可离线演奏。展开「曲库 → 存储位置」可分别打开导入目录与内置曲谱目录。后者是随查看更新的 `bundled/` 副本，如需改编，请复制到导入目录再编辑。
 
 1. 点击「曲库 → 下载曲包」打开发布页，或[直接下载最新 ZIP](https://github.com/primercoder/keyboard-piano-library/releases/latest/download/pianora-library.zip)。
 2. 点击「导入曲包」，选择 `pianora-library.zip` 或单首 JSON。相同曲目 ID 会更新，个人创作不受影响。
-3. 也可以打开「手动安装目录」，将 ZIP 里的 JSON 直接解压到显示的目录，点击刷新或重启。删除对应 JSON 后刷新，即可移除扩展曲目或恢复内置版本。
+3. 也可以打开「存储位置 → 导入曲库」，将 ZIP 里的 JSON 直接解压到显示的目录，点击刷新或重启。删除对应 JSON 后刷新，即可移除扩展曲目或恢复内置版本。
 
 | 系统 | 默认曲库目录 |
 | --- | --- |
 | Linux | `~/.config/com.primercoder.pianora/library/`，遵循 XDG_CONFIG_HOME |
 | Windows | `%APPDATA%\com.primercoder.pianora\library\` |
 
-[曲谱格式和打包方法](https://github.com/primercoder/keyboard-piano-library#制作曲谱)在独立仓库维护。曲包仅含按键时间表和说明。浏览器调试版将导入的曲目存入浏览器本地存储。
+[曲谱格式和打包方法](https://github.com/primercoder/keyboard-piano-library#制作曲谱)在独立仓库维护。曲包仅含按键时间表和说明。未修改的旧版官方曲谱如果被标记为已替换，会自动采用新版内置曲谱。自定义曲谱优先于内置版。浏览器调试版将导入的曲目存入浏览器本地存储。
 
 ## 导出音频
 
-在「曲库」或「创作」中，点击曲目右侧的下载图标，查看文件名、音色、播放速度和保存位置。默认使用系统下载目录，可点击「选择目录」更改。点击「导出 WAV」开始，遇到同名文件会自动编号。导出过程中可以取消。浏览器调试版遵循浏览器的下载设置。
+在「曲库」或「创作」中，点击曲目右侧的向上箭头导出图标，查看文件名、音色、播放速度和保存位置。默认使用系统下载目录，可点击「选择目录」更改。点击「导出 WAV」开始，遇到同名文件会自动编号。导出过程中可以取消。浏览器调试版遵循浏览器的下载设置。
 
 程序从头渲染整首曲子，保留和弦、触键力度和已记录的延音，使用当前钢琴音色与播放速度。输出为 44.1 kHz、16 位立体声 PCM WAV，每分钟约 10.6 MB。固定使用默认演奏音量，末尾留出 2.35 秒自然衰减。音量滑块、静音、节拍器和循环开关不影响文件。桌面版分段渲染并写入磁盘，完成后才生成目标 WAV 文件。
 
@@ -54,13 +54,13 @@ Pianora 1.2.0 起支持[单独发布的曲库](https://github.com/primercoder/ke
 
 延音和节拍器仅通过键盘启停。点击这两个图标会显示快捷键提示，不会改变当前状态。创作模式会记录延音的释放时刻。节拍器旁的数字可直接编辑，按 Enter 返回演奏。搜索、重命名等对话框保留正常文字输入。部分系统输入法或浏览器可能优先处理组合键，建议用桌面版演奏。
 
-- 按键谱可拖动、滚轮横移，或使用底部滑条定位。播放中松开滑条 3 秒后自动跟随当前音符，暂停时直接跳到浏览位置。悬停音符可查看时间戳。
+- 拖动按键谱、横移滚轮或移动底部滑条只改变视野。高亮始终跟随演奏进度。播放时停止浏览 3 秒后平滑回到当前音符，暂停时保留浏览位置。点击音符或上方进度条可跳转。悬停音符可查看时间戳。
 - **音名提示** 开启后，琴键顶部显示 A0 至 C8 的音名和八度。与 **键位标注** 分别开关，切换后会自动记住。
 - 顶栏月亮或太阳图标可切换明暗主题，选择保存在本机。
 - 点 **曲库** 搜索曲目。点播放试听，可调节速度、循环或点按键谱跳转。
 - 打开 **跟弹模式**，根据亮起的琴键弹奏。弹对后才会前进。展开按键谱可查看并复制全曲的按键文本。
 - 右键琴键或点 **键位设置**，选定音高后按下实体键或点击虚拟键。保存后，钢琴标注、跟弹和复制文本会同步更新。设置保存在本机。
-- 可切换三角、柔和、明亮三种音色，控制音量、延音和独立节拍器。切出窗口会停止播放并释放按键。
+- 可切换三角、柔和、明亮三种音色，控制音量、延音和独立节拍器。切出窗口会释放手动按键和延音踏板，并关闭节拍器。曲库和创作回放会继续。
 
 ### 默认键位
 
@@ -82,18 +82,20 @@ zxcvbnm,./
 
 ### 曲谱和音源
 
-公开版本收录贝多芬《月光奏鸣曲》三个完整乐章和 8 首经典旋律的简易练习版，包含《致爱丽丝》《D 大调卡农》《欢乐颂》《小星星》《绿袖子》《四季 · 春》《新世界交响曲 · 归家》和《生日快乐》。简易练习版为单声部选段。按键文本记录顺序，回放使用精确时间戳，可同时演奏多个音。
+1.5.0 随附曲库 1.3.0 的 19 首曲目，包括《致爱丽丝》《友谊地久天长》《城南花已开》的双手谱改编版、贝多芬《月光奏鸣曲》的三个完整乐章和《菊次郎的夏天》等。按键文本记录顺序，回放使用精确时间戳，可同时演奏多个音。
 
 内置 30 个 Yamaha C5 录音样本，按最近采样移调，三种音色共用一套录音。支持多音同时演奏、释放衰减、卷积混响和动态压缩。采样未就绪或无法解码时使用合成音。
 
 ## 开发与测试
 
-建议使用 Node.js 24 或更新版本、npm、Rust stable 和 [Tauri 2 系统依赖](https://v2.tauri.app/start/prerequisites/)。Linux 需要 WebKitGTK 4.1 和支持 MP3 的 GStreamer 插件，Debian / Ubuntu 可使用 gstreamer1.0-plugins-good。Windows 需要 WebView2 和 MSVC C++ 构建工具。
+建议使用 Node.js 24 或更新版本、npm、Git、Rust stable 和 [Tauri 2 系统依赖](https://v2.tauri.app/start/prerequisites/)。Linux 需要 WebKitGTK 4.1 和支持 MP3 的 GStreamer 插件，Debian / Ubuntu 可使用 gstreamer1.0-plugins-good。Windows 需要 WebView2 和 MSVC C++ 构建工具。
 
 ```sh
 npm ci
 npm run tauri dev
 ```
+
+`npm run build` 和 Tauri 打包会读取独立曲库仓库 `main` 的最新提交，校验全部曲谱后生成 `src/generated/library.json`。启动软件无需联网。离线构建会尝试同级的 `../keyboard-piano-library/library` 和已有的生成文件，二者都不存在时构建报错。开发与测试优先使用同级曲库。要指定固定的曲谱目录，可设置环境变量 `PIANORA_LIBRARY_DIR` 指向包含 JSON 的目录。
 
 也可用 `npm run dev` 在浏览器调试前端。运行测试和构建前端的命令如下。
 
@@ -114,7 +116,7 @@ npm run build
 
 ## 第三方资源
 
-- [《月光奏鸣曲》三个乐章](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=276) 采用 Stewart Holmes 在 Mutopia 发布的版本。根据其 MIDI 转换为[钢琴按键事件](src/scores)，调整了速度、力度和触键时长。这三份乐谱数据继续采用 [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) 许可。数组每行依次是 MIDI 音高、按下毫秒、松开毫秒和力度。
+- [《月光奏鸣曲》三个乐章](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=276) 采用 Stewart Holmes 在 Mutopia 发布的版本。根据其 MIDI 转换为[钢琴按键事件](https://github.com/primercoder/keyboard-piano-library/tree/main/library)，调整了速度、力度和触键时长。这三份乐谱数据继续采用 [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) 许可。数组每行依次是 MIDI 音高、按下毫秒、松开毫秒和力度。
 
 - [Salamander Grand Piano V2](https://github.com/Tonejs/audio/tree/master/salamander) 由 Alexander Holm 录制，依照 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 使用。随附 Tone.js 分发的 MP3 版本和[原始说明](public/samples/README)。MP3 文件未修改，演奏时实时处理。
 - [Lucide](https://lucide.dev/) 图标使用[随附许可](public/LUCIDE-LICENSE.txt)。

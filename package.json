@@ -1,9 +1,12 @@
 {
   "name": "keyboard-piano",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
+    "prebuild": "node scripts/sync-library.mjs",
+    "predev": "node scripts/sync-library.mjs --offline-first",
+    "pretest": "node scripts/sync-library.mjs --offline-first",
     "dev": "vite --bypass-lock",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",

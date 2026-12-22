@@ -24,18 +24,15 @@ body {
 }
 button,
 input,
-select,
 textarea {
   font: inherit;
   color: inherit;
 }
 button,
-select,
 input[type='range'] {
   cursor: pointer;
 }
-button,
-select {
+button {
   border: 0;
   background: none;
   padding: 0;
@@ -47,8 +44,7 @@ select {
   white-space: nowrap;
 }
 button:hover,
-button[aria-pressed='true'],
-select:hover {
+button[aria-pressed='true'] {
   color: var(--purple);
 }
 button {
@@ -59,7 +55,6 @@ button {
   min-width: 30px;
 }
 button,
-select,
 canvas,
 .case {
   user-select: none;
@@ -87,7 +82,6 @@ nav,
 .time,
 .legend,
 .legend span,
-.select,
 .volume,
 .strip,
 footer,
@@ -225,7 +219,7 @@ h1 {
   background: #cec8e5;
   margin: 0 5px;
 }
-.player > button:not(#play) {
+.player > button:not(#play, .select) {
   width: 25px;
   min-width: 25px;
 }
@@ -259,9 +253,7 @@ h1 {
   position: absolute;
   right: 0;
 }
-select {
-  appearance: none;
-  -webkit-appearance: none;
+button.select {
   padding: 4px 22px 4px 0;
   font-weight: 600;
 }

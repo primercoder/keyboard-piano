@@ -1,7 +1,8 @@
+import { choiceMenu } from './menu'
 import {
   createElement,
   Download,
-  Upload,
+  ArrowUpFromLine,
   ExternalLink,
   RefreshCw,
   FolderOpen,
@@ -59,7 +60,7 @@ import { landscape } from './scene'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { exportWav, filename } from './export'
 import { refreshLibrary, importPack, libraryDir, libraryNotice } from './library'
-import { songs } from './songs'
+import { songs, bundledFiles } from './songs'
 import { Piano } from './sound'
 import './style.css'
 import './studio.css'
@@ -133,7 +134,7 @@ ${btn('library', '曲库', ListMusic, '曲库')}${btn('works', '创作', Noteboo
 <div class="takeInfo"><b></b><span id="recordTime"></span><kbd>Esc</kbd> 结束创作</div><div class="player">
 ${btn('prev', '上一首', SkipBack)}${btn('play', '播放示范', Play)}${btn('next', '下一首', SkipForward)}
 <span class="rule"></span>
-<label class="select"><select aria-label="播放速度" id="speed">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((n) => `<option value="${n}" ${n === 1 ? 'selected' : ''}>${Number.isInteger(n) ? n.toFixed(1) : n}×</option>`).join('')}</select>${icon(ChevronDown, 15)}</label>
+<button class="select" aria-label="播放速度" id="speed"><span></span>${icon(ChevronDown, 16)}</button>
 ${btn('loop', '单曲循环', Repeat)}
 </div>
 <div class="time"><span id="elapsed"></span><input aria-label="播放进度" type="range" min="0" step="0.01" value="0" id="seek"><span id="total"></span></div>
@@ -146,12 +147,12 @@ ${switcher('follow', '跟弹模式')}
 <span class="rule"></span>
 ${btn('copy', '复制按键序列', Copy)}${btn('full', '查看完整曲谱', Maximize2)}
 </div>
-<div class="strip"><div id="track"></div></div><input id="scrollScore" type="range" step="1" min="0" aria-label="横向浏览按键谱">
+<div class="strip"><div id="track"></div></div><input id="scrollScore" type="range" step="any" min="0" aria-label="横向浏览按键谱">
 </div>
 </section>
 <section class="instrument">
 <div class="tools sound">
-${icon(PianoIcon, 21)}<label class="select"><select aria-label="钢琴音色" id="preset"><option>三角钢琴</option><option>柔和钢琴</option><option>明亮钢琴</option></select>${icon(ChevronDown, 16)}</label>
+${icon(PianoIcon, 21)}<button class="select" aria-label="钢琴音色" id="preset"><span></span>${icon(ChevronDown, 16)}</button>
 <span class="rule"></span>
 <button id="sustain" aria-pressed="false" title="按住 Ctrl 延音，松开即释放">${icon(AudioLines)}延音踏板</button>
 <div class="metro">${btn('met', '节拍器', Metronome, '节拍器')}
@@ -222,14 +223,17 @@ $('#mute').onclick = () => {
   setVolume()
 }
 volume.oninput = setVolume
-const preset = $<HTMLSelectElement>('#preset')
-preset.selectedIndex = Number(read('tone')) || 0
+const preset = choiceMenu(
+  $('#preset'),
+  ['三角钢琴', '柔和钢琴', '明亮钢琴'],
+  Number(read('tone')),
+  icon(Check, 16),
+  (i) => {
+    piano.preset(i)
+    save('tone', i)
+  },
+)
 piano.preset(preset.selectedIndex)
-preset.onchange = () => {
-  piano.preset(preset.selectedIndex)
-  save('tone', preset.selectedIndex)
-  preset.blur()
-}
 const pedal = $('#sustain')
 const pedalSources = new Set<string>()
 function setPedal(source: string, pressed: boolean) {
@@ -425,18 +429,18 @@ window.addEventListener('keyup', (e) => {
 })
 function clearHands(resetModifiers = true) {
   take?.releaseAll(performance.now())
-  held.clear()
+  for (const id of held.keys()) if (!id.startsWith('demo')) held.delete(id)
   if (resetModifiers) {
     shifts.clear()
     shiftState(false)
     for (const source of pedalSources) setPedal(source, false)
   }
   highlight()
-  piano.silence()
+  piano.releaseHands()
 }
 window.addEventListener('blur', () => {
-  pause()
   clearHands()
+  if (playing) run()
   stopMet()
 })
 
@@ -451,7 +455,7 @@ const strip = new ScoreStrip(
 )
 let time = 0,
   start = 0,
-  frame = 0,
+  scheduler = 0,
   next = 0
 function tile(n: number, i: number) {
   const b = binding(map, n)
@@ -517,15 +521,21 @@ function skip(step: number) {
 }
 $('#prev').onclick = () => skip(-1)
 $('#next').onclick = () => skip(1)
-$('#speed').onchange = () => {
-  const resume = playing
-  pause()
-  rate = Number($input('speed').value)
-  $('#speed').blur()
-  $('#total').textContent = clock(song.length / 1000 / rate)
-  update()
-  if (resume) play()
-}
+const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]
+choiceMenu(
+  $('#speed'),
+  speeds.map((n) => (Number.isInteger(n) ? n.toFixed(1) : n) + '×'),
+  2,
+  icon(Check, 16),
+  (i) => {
+    const resume = playing
+    pause()
+    rate = speeds[i]
+    $('#total').textContent = clock(song.length / 1000 / rate)
+    update()
+    if (resume) play()
+  },
+)
 $('#loop').onclick = () => {
   loop = !loop
   $('#loop').setAttribute('aria-pressed', String(loop))
@@ -534,7 +544,7 @@ const demo = new Set<number>()
 function pause() {
   if (!playing) return
   playing = false
-  cancelAnimationFrame(frame)
+  clearInterval(scheduler)
   for (const i of demo) {
     piano.stop('demo' + i, true)
     held.delete('demo' + i)
@@ -555,6 +565,8 @@ function play() {
   next = 0
   start = piano.now - time / (1000 * rate)
   strip.show(index, true)
+  // Audio must keep getting scheduled when the webview stops painting.
+  scheduler = window.setInterval(run, 25)
   run()
 }
 function run() {
@@ -566,7 +578,8 @@ function run() {
     return
   }
   const notes = song.notes
-  while (next < notes.length && notes[next].at <= time + 90 * rate) {
+  const lookahead = document.hidden || !document.hasFocus() ? 1800 : 160
+  while (next < notes.length && notes[next].at <= time + lookahead * rate) {
     const n = notes[next],
       end = n.ringUntil ?? n.off
     if (end > time) {
@@ -599,8 +612,10 @@ function run() {
     index = i
     update()
   } else showTime()
-  frame = requestAnimationFrame(run)
 }
+document.addEventListener('visibilitychange', () => {
+  if (playing) run()
+})
 $('#play').onclick = () => (playing ? pause() : play())
 renderKeys()
 renderScore()
@@ -633,7 +648,7 @@ dialog.onclick = (e) => {
     dialog.close()
 }
 const exportButton = (i = 0) =>
-  `<button class="audioExport" data-export="${i}" title="导出音频" aria-label="导出音频">${icon(Download, 17)}</button>`
+  `<button class="audioExport" data-export="${i}" title="导出音频" aria-label="导出音频">${icon(ArrowUpFromLine, 17)}</button>`
 function showExport(piece: Piece, back: () => void) {
   const desktop = isTauri()
   modal(
@@ -715,6 +730,65 @@ function showExport(piece: Piece, back: () => void) {
     }
   }
 }
+function storageSection() {
+  return `<details class="packHelp"><summary>${icon(FolderOpen, 16)}存储位置</summary><div class="locations"></div></details>`
+}
+function setupLocations(personal: boolean) {
+  const details = $<HTMLDetailsElement>('.packHelp')
+  const area = $('.locations')
+  function entry(label: string, path: string, description: string, folder?: string) {
+    const section = document.createElement('section')
+    section.className = 'path'
+    section.innerHTML = `<strong>${label}</strong><div>${escapeText(path)}</div>${description}`
+    if (folder) {
+      const button = document.createElement('button')
+      button.innerHTML = icon(FolderOpen, 16) + '打开目录'
+      button.onclick = () => void invoke('open_storage', { folder }).catch((e) => toast(String(e)))
+      section.querySelector('strong')!.append(button)
+    }
+    area.append(section)
+  }
+  details.ontoggle = async () => {
+    if (!details.open || area.childElementCount) return
+    const format = '音符依次记录 MIDI 音高、按下和松开时间（毫秒）、力度和可选的延音时间。'
+    if (!isTauri()) {
+      entry(
+        '浏览器本地存储',
+        personal ? 'pianora.works' : 'pianora.library.v1',
+        personal
+          ? '每个作品保存音高与毫秒时间戳。'
+          : '导入的曲谱保存在此键中。内置曲谱随程序加载。' + format,
+      )
+      const preview = document.createElement('pre')
+      preview.textContent = JSON.stringify(personal ? works : songs, null, 2)
+      area.append(preview)
+      return
+    }
+    try {
+      if (personal) {
+        const path = await mirrorWorks()
+        entry(
+          '创作 · works.json',
+          path,
+          '作品保存在本机应用存储中。此 JSON 副本自动同步，可复制备份。修改副本不会改变作品。',
+          'works',
+        )
+      } else {
+        if (libraryDir)
+          entry(
+            '导入曲库 · 手动安装目录',
+            libraryDir,
+            '解压曲包中的 JSON 到此处后刷新曲库。优先使用自定义曲谱，已更新的旧版官方谱除外。',
+            'library',
+          )
+        const path = await invoke<string>('view_bundled', { files: bundledFiles })
+        entry('内置曲库 · JSON 副本', path, '展开时从程序更新副本。' + format, 'bundled')
+      }
+    } catch (e) {
+      area.append(document.createTextNode('无法准备文件 · ' + String(e)))
+    }
+  }
+}
 function showLibrary(message = '') {
   modal(
     '曲库',
@@ -722,11 +796,12 @@ function showLibrary(message = '') {
  <div class="packBar"><span>钢琴曲 · ${songs.length} 首</span>
  <button id="reloadPack" title="重新扫描曲库目录" aria-label="刷新曲库">${icon(RefreshCw, 16)}</button>
  <button id="getPack">${icon(ExternalLink, 15)}下载曲包</button>
- <button id="importPack">${icon(Upload, 16)}导入曲包</button></div>
+ <button id="importPack">${icon(Download, 16)}导入曲包</button></div>
  <input id="packFile" type="file" accept=".zip,.json" hidden>
- ${libraryDir ? `<details class="packHelp"><summary>手动安装目录</summary><div class="path">${escapeText(libraryDir)}</div>将曲包解压到此目录，点击刷新曲库。</details>` : ''}
+ ${storageSection()}
  <div id="packMessage" role="status"></div><div id="list"></div>`,
   )
+  setupLocations(false)
   const notice = $('#packMessage')
   notice.textContent = [message, libraryNotice || startupError].filter(Boolean).join(' · ')
   const file = $input('packFile')
@@ -1045,10 +1120,22 @@ function loadWorks(): Piece[] {
   return []
 }
 let works = loadWorks()
+let pendingMirror = Promise.resolve('')
+function mirrorWorks() {
+  const data = JSON.stringify(works)
+  const write = () => invoke<string>('mirror_works', { data })
+  pendingMirror = pendingMirror.then(write, write)
+  return pendingMirror
+}
+function syncWorks() {
+  if (isTauri()) void mirrorWorks().catch(() => toast('作品已保存在本机，但未能同步 JSON 副本'))
+}
+if (works.length) syncWorks()
 function persist(items: Piece[]) {
   works = items
   try {
     save('works', items)
+    syncWorks()
     return true
   } catch {
     toast('本地存储空间不足，本次更改仅在当前窗口生效')
@@ -1118,7 +1205,11 @@ function escapeText(text: string) {
   return node.innerHTML
 }
 function showWorks() {
-  modal('创作', `<p>保存在这台设备上 · 点击作品即可回放</p><div id="myList"></div>`)
+  modal(
+    '创作',
+    `<p>保存在这台设备上 · 点击作品即可回放</p>${storageSection()}<div id="myList"></div>`,
+  )
+  setupLocations(true)
   const list = $('#myList')
   if (!works.length) {
     list.innerHTML =

@@ -33,7 +33,7 @@ export class Piano {
   private ctx = new AudioContext({ latencyHint: 'interactive' })
   private buffers = new Map<number, AudioBuffer>()
   private active = new Map<string, Voice>()
-  private all = new Set<Voice>()
+  private hands = new Set<Voice>()
   private pedal = false
   private wave = this.ctx.createPeriodicWave(
     new Float32Array(8),
@@ -67,18 +67,18 @@ export class Piano {
   }
   set sustain(on: boolean) {
     this.pedal = on
-    if (!on) for (const v of this.all) if (v.released) this.fade(v)
+    if (!on) for (const v of this.hands) if (v.released) this.fade(v)
   }
   play(id: string, n: number, when = this.now, until?: number, velocity = 100) {
     this.unlock()
     this.stop(id, true)
-    if (this.all.size >= 64) this.fade(this.all.values().next().value!)
+    if (until === undefined && this.hands.size >= 64) this.fade(this.hands.values().next().value!)
     const voice = this.schedule(this.ctx, this.tone, n, when, until, velocity)
     const { gain, source } = voice
     this.active.set(id, voice)
-    this.all.add(voice)
+    if (until === undefined) this.hands.add(voice)
     source.onended = () => {
-      this.all.delete(voice)
+      this.hands.delete(voice)
       if (this.active.get(id) === voice) this.active.delete(id)
       source.disconnect()
       gain.disconnect()
@@ -152,7 +152,7 @@ export class Piano {
   }
   private fade(v: Voice, fast = false) {
     const t = this.now
-    this.all.delete(v)
+    this.hands.delete(v)
     v.gain.gain.cancelScheduledValues(t)
     v.gain.gain.setTargetAtTime(0, t, fast ? 0.012 : 0.105)
     v.source.stop(t + (fast ? 0.065 : 0.65))
@@ -164,9 +164,9 @@ export class Piano {
     if (!force && !ignorePedal && this.pedal) v.released = true
     else this.fade(v, force)
   }
-  silence() {
-    for (const v of this.all) this.fade(v, true)
-    this.active.clear()
+  releaseHands() {
+    for (const [id, voice] of this.active) if (this.hands.has(voice)) this.active.delete(id)
+    for (const v of this.hands) this.fade(v, true)
   }
   tick(t: number) {
     const c = this.ctx,

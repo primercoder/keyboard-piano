@@ -135,7 +135,8 @@ h1 {
 #track {
   cursor: grab;
   touch-action: pan-y;
-  overflow-y: hidden;
+  overflow: hidden;
+  overflow-anchor: none;
 }
 #track:active {
   cursor: grabbing;
@@ -150,7 +151,7 @@ h1 {
   display: block;
   margin: 6px 0 0;
   background: transparent;
-  cursor: ew-resize;
+  cursor: default;
 }
 #scrollScore::-webkit-slider-runnable-track {
   height: 4px;
@@ -173,6 +174,12 @@ h1 {
   height: 7px;
   background: #afa3db;
   border-radius: 9px;
+}
+#scrollScore:is(:hover, :active)::-webkit-slider-runnable-track {
+  background: color-mix(in srgb, var(--purple) 24%, var(--line));
+}
+#scrollScore:is(:hover, :active)::-moz-range-thumb {
+  background: var(--purple);
 }
 #scrollScore:hover::-webkit-slider-thumb,
 #scrollScore:active::-webkit-slider-thumb {
@@ -387,9 +394,6 @@ h1 {
 .dark #layout button:hover,
 .dark .zones button:hover {
   background: #342e54 !important;
-}
-.dark select option {
-  background: #1c1e2c;
 }
 .dark .search input {
   background: transparent !important;
@@ -622,4 +626,86 @@ button[hidden] {
   .legend span {
     gap: 5px;
   }
+}
+.select[aria-expanded='true'] {
+  color: var(--purple);
+}
+.select[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.choices {
+  position: fixed;
+  z-index: 110;
+  min-width: 124px;
+  padding: 5px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 9px 28px #17163824;
+}
+.dark .choices {
+  background: #202338;
+}
+.choices button {
+  display: flex;
+  width: 100%;
+  padding: 7px 11px;
+  justify-content: space-between;
+  gap: 18px;
+  border-radius: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.choices button:hover,
+.choices button:focus-visible {
+  background: color-mix(in srgb, var(--purple) 10%, transparent);
+  outline: none;
+}
+.choices button[aria-selected='true'] {
+  color: var(--purple);
+  font-weight: 600;
+}
+.choices button[aria-selected='false'] svg {
+  visibility: hidden;
+}
+.packHelp summary,
+.locations strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.packHelp summary {
+  width: fit-content;
+  padding-block: 5px;
+}
+.packHelp summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.packHelp[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.locations strong {
+  justify-content: space-between;
+}
+.locations button {
+  color: var(--purple);
+}
+.locations .path,
+.locations pre {
+  margin: 6px 0 10px;
+}
+.locations .path div,
+.locations pre {
+  user-select: text;
+  -webkit-user-select: text;
+  font-family: monospace;
+  color: var(--purple);
+}
+.locations pre {
+  max-height: 160px;
+  overflow: auto;
 }

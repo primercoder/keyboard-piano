@@ -15,10 +15,43 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: impl ToString) -> String {
     e.to_string()
 }
-fn library(app: &AppHandle) -> Result<PathBuf> {
-    let dir = app.path().app_config_dir().map_err(err)?.join("library");
+fn storage_dir(app: &AppHandle, folder: &str) -> Result<PathBuf> {
+    if !matches!(folder, "library" | "bundled" | "works") {
+        return Err("未知目录".into());
+    }
+    let dir = app.path().app_config_dir().map_err(err)?.join(folder);
     fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir)
+}
+#[tauri::command]
+async fn open_storage(app: AppHandle, folder: String) -> Result<()> {
+    let dir = storage_dir(&app, &folder)?;
+    #[cfg(target_os = "windows")]
+    let mut cmd = std::process::Command::new("explorer.exe");
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = std::process::Command::new("xdg-open");
+    cmd.arg(dir).spawn().map_err(err)?;
+    Ok(())
+}
+#[tauri::command]
+async fn view_bundled(app: AppHandle, files: Vec<String>) -> Result<String> {
+    let dir = storage_dir(&app, "bundled")?;
+    save_scores(&dir, files)?;
+    Ok(dir.display().to_string())
+}
+fn write_works(dir: &Path, data: &str) -> Result<()> {
+    let path = dir.join("works.json");
+    let list: Vec<serde_json::Value> = serde_json::from_str(data).map_err(err)?;
+    let mut tmp = NamedTempFile::new_in(dir).map_err(err)?;
+    serde_json::to_writer_pretty(&mut tmp, &list).map_err(err)?;
+    tmp.persist(path).map_err(err)?;
+    Ok(())
+}
+#[tauri::command]
+async fn mirror_works(app: AppHandle, data: String) -> Result<String> {
+    let dir = storage_dir(&app, "works")?;
+    write_works(&dir, &data)?;
+    Ok(dir.display().to_string())
 }
 const MB: u64 = 1024 * 1024;
 fn read_scores(dir: &Path) -> Result<(Vec<String>, usize)> {
@@ -56,7 +89,7 @@ fn read_scores(dir: &Path) -> Result<(Vec<String>, usize)> {
 }
 #[tauri::command]
 async fn read_library(app: AppHandle) -> Result<(String, Vec<String>, usize)> {
-    let dir = library(&app)?;
+    let dir = storage_dir(&app, "library")?;
     let (files, skipped) = read_scores(&dir)?;
     Ok((dir.display().to_string(), files, skipped))
 }
@@ -97,7 +130,7 @@ fn save_scores(dir: &Path, files: Vec<String>) -> Result<()> {
 }
 #[tauri::command]
 async fn save_library(app: AppHandle, files: Vec<String>) -> Result<()> {
-    save_scores(&library(&app)?, files)
+    save_scores(&storage_dir(&app, "library")?, files)
 }
 
 #[derive(Default)]
@@ -244,6 +277,9 @@ fn main() {
         .manage(Mutex::new(Export::default()))
         .invoke_handler(tauri::generate_handler![
             open_releases,
+            open_storage,
+            view_bundled,
+            mirror_works,
             read_library,
             save_library,
             downloads,
@@ -259,6 +295,17 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn works_snapshot_is_readable_and_invalid_updates_preserve_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = r#"[{"notes":[{"pitch":60,"at":0,"off":320}]}]"#;
+        write_works(dir.path(), data).unwrap();
+        assert!(write_works(dir.path(), "{}").is_err());
+        let contents = || fs::read_to_string(dir.path().join("works.json")).unwrap();
+        assert!(contents().contains("\"pitch\": 60"));
+        write_works(dir.path(), "[]").unwrap();
+        assert_eq!(contents(), "[]");
+    }
     #[test]
     fn update_scores_without_overwriting_unrelated_files() {
         let dir = tempfile::tempdir().unwrap();

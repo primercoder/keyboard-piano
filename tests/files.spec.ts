@@ -1,3 +1,4 @@
+import { ArrowUpFromLine, Download } from 'lucide'
 import { test, expect, type Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import { strToU8, zipSync } from 'fflate'
@@ -77,4 +78,56 @@ test('a muted performance still exports a playable WAV from creations', async ({
   const { name } = await download(page)
   expect(name).toMatch(/^创作 .*\.wav$/)
   expect(name).not.toContain(':')
+})
+test('library and creations expose storage details and use distinct file actions', async ({
+  page,
+}) => {
+  await page.click('#library')
+  expect(
+    await page
+      .locator('#importPack')
+      .first()
+      .locator('svg path')
+      .evaluateAll((paths) => paths.map((p) => p.getAttribute('d'))),
+  ).toEqual(Download.map(([, attrs]) => attrs.d))
+  expect(
+    await page
+      .locator('.audioExport')
+      .first()
+      .locator('svg path')
+      .evaluateAll((paths) => paths.map((p) => p.getAttribute('d'))),
+  ).toEqual(ArrowUpFromLine.map(([, attrs]) => attrs.d))
+  await page.getByText('存储位置').click()
+  await expect(page.locator('.locations .path')).toContainText('pianora.library.v1')
+  await expect(page.locator('.locations pre')).toContainText('"pitch"')
+  await page.click('#close')
+  await page.click('#works')
+  await page.getByText('存储位置').click()
+  await expect(page.locator('.locations .path')).toContainText('pianora.works')
+})
+test('a custom score still overrides a bundled title with superseded editions', async ({
+  page,
+}) => {
+  await page.click('#library')
+  const count = await page.locator('.song').count()
+  const score = {
+    format: 'pianora-1',
+    id: 'elise',
+    title: '我改编的曲子',
+    kind: '练习',
+    author: '琴师',
+    length: 1800,
+    notes: [[61, 0, 850]],
+  }
+  await page.setInputFiles('#packFile', {
+    name: 'elise.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(score)),
+  })
+  await expect(page.locator('#packMessage')).toContainText('新增 0 首')
+  await expect(page.locator('.song')).toHaveCount(count)
+  await page.locator('.song').first().click()
+  await expect(page.locator('h1')).toHaveText(score.title)
+  await page.reload()
+  await expect(page.locator('h1')).toHaveText(score.title)
 })
