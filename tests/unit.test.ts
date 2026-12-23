@@ -238,7 +238,7 @@ test('legacy maps retire space independently in both zones, preserving all other
   expect(migrateMapping(Array(88).fill(' '))).toBeUndefined()
 })
 
-import { timeline, practiceGroups, tileWidth } from '../src/timeline'
+import { firstHighlight, timeline, practiceGroups, tileWidth } from '../src/timeline'
 test('opposite lanes pair within 80ms without chaining or merging same-hand runs', () => {
   const notes = [
     [60, 0],
@@ -254,4 +254,12 @@ test('opposite lanes pair within 80ms without chaining or merging same-hand runs
   expect(x[4]).toBe(x[6])
   expect(x[5] - x[4]).toBeGreaterThan(tileWidth)
   expect(x[3] - x[2]).toBeGreaterThan(tileWidth)
+})
+
+test('fast attacks overlap briefly and expire together at any playback speed', () => {
+  const notes = [0, 0, 40, 80, 80].map((at) => ({ at, pitch: 60 }))
+  expect(firstHighlight(notes, 4, 100, 1)).toBe(0)
+  expect(firstHighlight(notes, 4, 150, 1)).toBe(2)
+  expect(firstHighlight(notes, 4, 250, 1)).toBe(3)
+  expect(firstHighlight(notes, 4, 250, 2)).toBe(0)
 })

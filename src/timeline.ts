@@ -49,3 +49,10 @@ export function practiceGroups(notes: Note[]) {
   }
   return groups
 }
+
+// Keep fast attacks visible for 140 ms of listening time, without anticipating notes.
+export function firstHighlight(notes: Note[], index: number, time: number, rate: number) {
+  const cutoff = Math.min(notes[index].at, time - 140 * rate)
+  while (index > 0 && notes[index - 1].at >= cutoff) index--
+  return index
+}

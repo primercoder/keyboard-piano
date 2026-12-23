@@ -1,4 +1,4 @@
-import { timeline, practiceGroups, low, tileWidth } from './timeline'
+import { firstHighlight, timeline, practiceGroups, low, tileWidth } from './timeline'
 import { choiceMenu } from './menu'
 import {
   createElement,
@@ -499,8 +499,14 @@ const track = $('#track'),
 let positions = timeline(song.notes)
 let groups = practiceGroups(song.notes)
 const matched = new Set<number>()
+let firstLit = 0
 function targets() {
-  if (!follow) return [index]
+  if (!follow) {
+    const first = firstHighlight(song.notes, index, time, rate)
+    let end = index + 1
+    while (end < song.notes.length && song.notes[end].at === song.notes[index].at) end++
+    return Array.from({ length: end - first }, (_, i) => first + i)
+  }
   const { start, end } = groups[index]
   const pending: number[] = []
   for (let i = start; i < end; i++) if (!matched.has(song.notes[i].pitch)) pending.push(i)
@@ -542,6 +548,7 @@ function update(force = false) {
   showTime()
   $('#count').textContent = `${index + 1} / ${song.notes.length}`
   const pending = targets()
+  firstLit = pending[0]
   strip.show(index, force, pending)
   if (dialog.open) markSheet(pending)
   document.querySelectorAll('.target').forEach((el) => el.classList.remove('target'))
@@ -641,7 +648,7 @@ function play() {
   // Reconstruct voices held across a seek, including the tail of the pedal.
   next = 0
   start = piano.now - time / (1000 * rate)
-  strip.show(index, true)
+  update(true)
   // Audio must keep getting scheduled when the webview stops painting.
   scheduler = window.setInterval(run, 25)
   run()
@@ -685,7 +692,7 @@ function run() {
   }
   if (changed) highlight()
   const i = position(notes, time)
-  if (i !== index) {
+  if (i !== index || firstHighlight(notes, i, time, rate) !== firstLit) {
     index = i
     update()
   } else showTime()
